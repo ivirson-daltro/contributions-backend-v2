@@ -27,27 +27,27 @@ test("listas incluem somente ocorrências abertas do tenant nas janelas corretas
       insert into calendar values (100);
       create table payables (id text, tenant_id text, description text);
       create table payable_occurrences (
-        id text, payable_id text, tenant_id text, status text, due_date integer, amount integer
+        id text, payable_id text, tenant_id text, status text, due_date integer, amount integer, description_snapshot text
       );
       insert into payables values
         ('p1', 'tenant-a', 'Energia'), ('p2', 'tenant-a', 'Internet'),
         ('p3', 'tenant-a', 'Outra'), ('p4', 'tenant-b', 'Outro tenant');
       insert into payable_occurrences values
-        ('o1', 'p1', 'tenant-a', 'OPEN', 98, 1240),
-        ('o2', 'p2', 'tenant-a', 'OPEN', 100, 199),
-        ('o3', 'p3', 'tenant-a', 'OPEN', 107, null),
-        ('o4', 'p3', 'tenant-a', 'OPEN', 108, 500),
-        ('o5', 'p1', 'tenant-a', 'PAID', 99, 500),
-        ('o6', 'p4', 'tenant-b', 'OPEN', 99, 500),
-        ('o7', 'p1', 'tenant-a', 'CANCELED', 101, 500),
-        ('o8', 'p1', 'tenant-a', 'OPEN', null, 500);
+        ('o1', 'p1', 'tenant-a', 'OPEN', 98, 1240, 'Energia antiga'),
+        ('o2', 'p2', 'tenant-a', 'OPEN', 100, 199, null),
+        ('o3', 'p3', 'tenant-a', 'OPEN', 107, null, null),
+        ('o4', 'p3', 'tenant-a', 'OPEN', 108, 500, null),
+        ('o5', 'p1', 'tenant-a', 'PAID', 99, 500, null),
+        ('o6', 'p4', 'tenant-b', 'OPEN', 99, 500, null),
+        ('o7', 'p1', 'tenant-a', 'CANCELED', 101, 500, null),
+        ('o8', 'p1', 'tenant-a', 'OPEN', null, 500, null);
     `);
     const result = db.prepare(payableQuery).get();
     assert.equal(result.overdue_count, 1);
     assert.equal(result.next_7_days_count, 2);
     assert.equal(result.next_7_days_amount, 199);
     assert.deepEqual(JSON.parse(result.overdue_items), [
-      { id: "o1", payableId: "p1", description: "Energia", dueDate: "98", expectedAmount: "1240" },
+      { id: "o1", payableId: "p1", description: "Energia antiga", dueDate: "98", expectedAmount: "1240" },
     ]);
     assert.deepEqual(JSON.parse(result.next_7_days_items), [
       { id: "o2", payableId: "p2", description: "Internet", dueDate: "100", expectedAmount: "199" },
@@ -71,6 +71,7 @@ test("cache do resumo não expõe detalhes a quem não tem payables:read", async
   const database = new Kysely({ dialect: new PostgresDialect({ pool: {} }) });
   const payable = { id: "o1", payableId: "p1", description: "Energia", dueDate: "2026-11-18", expectedAmount: "1240.00" };
   let queries = 0;
+  let generations = 0;
   const executor = new Proxy(database.getExecutor(), {
     get(target, property) {
       if (property === "executeQuery") {
@@ -102,7 +103,7 @@ test("cache do resumo não expõe detalhes a quem não tem payables:read", async
   });
   const service = new DashboardService({
     withTenantTx: async (_context, callback) => callback({ getExecutor: () => executor }),
-  });
+  }, undefined, { generate: async () => { generations++; } });
 
   const allowed = await service.getSummary("tenant-a", "user-a", true);
   const denied = await service.getSummary("tenant-a", "user-b", false);
@@ -111,6 +112,7 @@ test("cache do resumo não expõe detalhes a quem não tem payables:read", async
   assert.equal(denied.payables.next7Days, null);
   assert.equal(denied.payables.overdueCount, 1);
   assert.equal(queries, 1);
+  assert.equal(generations, 2);
 
   const deniedFirst = await service.getSummary("tenant-b", "user-b", false);
   const allowedAfter = await service.getSummary("tenant-b", "user-a", true);

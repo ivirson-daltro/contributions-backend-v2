@@ -21,6 +21,7 @@ O guard global valida `Authorization: Bearer <access-token>` com a JWKS do Supab
 - `corepack pnpm build`
 - `corepack pnpm typecheck`
 - `corepack pnpm lint`
+- `node --test test/payables.test.cjs` (apos o build; usa PostgreSQL incorporado em memoria)
 
 ## Contribuicoes
 
@@ -33,6 +34,93 @@ O guard global valida `Authorization: Bearer <access-token>` com a JWKS do Supab
 `GET /v1/contributions/report?from=2026-11-01&to=2026-11-30` retorna diretamente um PDF das contribuicoes ativas, agrupadas por meio de pagamento, com totais por classificacao historica. Os nomes de tipos e meios sao os atuais; as classificacoes sao as registradas no lancamento. As duas datas sao obrigatorias e inclusivas; o intervalo maximo e de 366 dias. Exige JWT, `X-Tenant-Id` e a permissao `contributions-report:generate` (sujeita ao MFA configurado para o perfil).
 
 Os relatorios usam no cabecalho a logo clara cadastrada pela igreja; se nao houver logo clara, o cabecalho e gerado sem imagem. Logos WebP sao convertidas para PNG ao gerar o PDF. Ao final do relatorio de contribuicoes, o resumo apresenta entradas por classificacao do meio de pagamento, contribuicoes por categoria e destinacoes para construcao e missoes, seguido de espacos para assinatura dos tesoureiros e membros do conselho fiscal. Cabecalho, layout, resumo, assinaturas e geracao do PDF sao compartilhados em `src/common/pdf/report-layout.ts` para outros relatorios.
+
+## Despesas
+
+Todas as rotas abaixo exigem `Authorization: Bearer <token>` e `X-Tenant-Id`. Aplique as migrations de despesas e anexos antes de usar os endpoints. `npm run start` aplica migrations; `start:dev` nao as aplica. Confira o banco de destino antes de executar migrations.
+
+- `GET /v1/expenses` (`expenses:read`): filtros opcionais `q`, `categoryId`, `origin=MANUAL|PAYABLE`, `from`, `to`, `status=ACTIVE|VOIDED|ALL`, `page`, `pageSize`, `sort=date|amount|description|category` e `order=asc|desc`. Sem datas, lista todos os periodos. Datas sao inclusivas, status padrao e `ACTIVE`, e `meta.totals` soma e conta despesas ativas de todo o filtro, nao apenas da pagina.
+- `GET /v1/expenses/:id` (`expenses:read`): detalhe, comprovantes e, para despesa de conta a pagar, dados da baixa e da ocorrencia. Categorias ativas podem ser obtidas em `GET /v1/settings/catalogs/expense-categories` (`catalogs:read`), filtrando `active`.
+- A listagem e o detalhe retornam `isMonthClosed` em cada despesa, indicando se o mes de `occurredOn` esta fechado. Quando for `true`, o front deve bloquear a alteracao de valor, data e categoria e o cancelamento, mas permitir edicao de descricao, observacao e comprovantes. Ainda deve tratar `409 MONTH_CLOSED`, pois o estado pode mudar e uma nova data pode pertencer a outro mes fechado.
+- `POST /v1/expenses` (`expenses:write`): exige `Idempotency-Key` e retorna `201`. Exemplo de corpo: `{"description":"Agua","amount":"315.50","occurredOn":"2026-11-12","categoryId":"<uuid>","notes":null,"attachmentIds":[]}`. Use a mesma chave e corpo em uma repeticao segura.
+- `PUT /v1/expenses/:id` (`expenses:write`): envia `version` e ao menos um dos campos do cadastro. `attachmentIds` contem apenas novos uploads pendentes; anexos existentes permanecem vinculados.
+- `POST /v1/expenses/:id/void` (`expenses:write`): `{"reason":"Lancamento duplicado","version":1}`. O cancelamento e logico e preserva os comprovantes.
+- `GET /v1/expenses/monthly-report?year=2026&month=11` (`expenses-report:generate`): PDF direto, com despesas por categoria, resumos de totais e saldos e espacos para assinaturas da tesouraria e do conselho fiscal. Em meses fechados, os indicadores e a distribuicao de entradas usam o snapshot; saldo nao informado nao e substituido por zero.
+
+Descricao, categoria ativa, valor positivo e data sao obrigatorios na criacao. Data futura depende da configuracao da igreja; mes fechado bloqueia criacao, cancelamento e alteracoes de valor, data ou categoria, mas permite corrigir descricao, observacao e comprovantes. A migration `20261126120000_expense_closed_month_edits.sql` atualiza a protecao no banco. Valores sao strings decimais. Operacoes de escrita sao auditadas. Despesas `PAYABLE` nao podem ser editadas ou canceladas por estas rotas (`409 EXPENSE_FROM_PAYABLE`); a correcao deve ocorrer pelo estorno da baixa em `POST /v1/payments/:id/reverse`.
+
+### Comprovantes de despesas
+
+1. Com `expenses:write`, chame `POST /v1/attachments/uploads` com `{"purpose":"EXPENSE","fileName":"comprovante.pdf","mimeType":"application/pdf","sizeBytes":1234}`. A resposta contem `attachmentId`, `uploadUrl`, `uploadToken`, `path` e `expiresIn` (7200 segundos). A URL e o token sao credenciais temporarias e nao devem ser registrados em logs.
+2. Envie o arquivo ao bucket privado indicado por `SUPABASE_BUCKET`: usando o cliente Supabase, chame `storage.from(bucket).uploadToSignedUrl(path, uploadToken, file, { contentType: mimeType })`; alternativamente, faca `PUT` do arquivo na `uploadUrl` com `Content-Type` igual ao informado. Confira o sucesso antes de salvar a despesa.
+3. Envie os `attachmentId`s em `attachmentIds` no `POST` ou `PUT` de despesa. A confirmacao verifica dono, igreja, limite configurado, tamanho real e assinatura do arquivo; se falhar, a transacao inteira e revertida.
+4. `GET /v1/attachments/:id/url` (`expenses:read`) fornece URL privada de download valida por 900 segundos; `DELETE /v1/attachments/:id` (`expenses:write`) remove logicamente um anexo ou cancela um upload pendente. Anexos de despesas canceladas ou de origem `PAYABLE` nao podem ser removidos. Remocoes sao auditadas e anexos ja vinculados permanecem registrados.
+
+Tipos aceitos: PDF, PNG, JPEG, HEIC e WebP; os limites de tamanho e quantidade sao configurados por igreja. A migration cria o bucket privado padrao `attachments` e limita novos uploads a no maximo 25 MB; para outro `SUPABASE_BUCKET`, crie-o previamente como privado e configure o mesmo limite maximo. Com `WORKER=true`, a API executa a cada hora a limpeza dos uploads pendentes ou cancelados de despesas, contas e pagamentos criados ha mais de 24 horas, usando `SUPABASE_DB_OWNER_URL`; sem worker, esses objetos nao sao limpos automaticamente. URLs ja emitidas permanecem validas ate sua expiracao.
+
+## Contas a pagar e pagamentos
+
+Antes de usar, revise e aplique, na ordem, as migrations de anexos de despesas e `20261127100000_payables_payments.sql` ao banco de destino. A nova migration tambem e necessaria para o dashboard, detalhes de despesas e configuracoes atualizados. `npm run start` aplica migrations automaticamente; `start:dev` nao aplica. Todas as rotas exigem JWT e `X-Tenant-Id`; leituras usam `payables:read` e escritas usam `payables:write`. Valores sao strings decimais positivas, datas sao `YYYY-MM-DD` e referencias sao UUIDs da mesma igreja.
+
+### Contas
+
+- `GET /v1/payables/config` retorna `requirePaymentReceipt`, `attachmentMaxMb` e `attachmentMaxFiles`, para montar o formulario de baixa.
+- `POST /v1/payables/preview` (`payables:write`) recebe `{"dueDay":31,"startDate":"2026-11-01","endDate":null}` e retorna ate tres objetos `{"year":2026,"month":11,"dueDate":"2026-11-30"}`. Sao calculados a partir da data atual no fuso da igreja e dos limites informados; nao grava contas nem considera cancelamentos de contas existentes.
+- `GET /v1/payables?q=&active=true|false|all&page=1&pageSize=20` lista contas; `active` padrao e `true`. `GET /v1/payables/:id` retorna conta, `version` e `attachments`.
+- `POST /v1/payables` exige `Idempotency-Key` e retorna 201. Exemplo mensal: `{"description":"Internet","categoryId":"<uuid>","type":"MONTHLY","amount":"150.00","dueDay":31,"startDate":"2026-11-01","endDate":null,"notes":null,"attachmentIds":[]}`. `amount`, `endDate`, `notes` e `attachmentIds` sao opcionais; valor previsto pode ser `null`. Para uma avulsa use `type:"ONCE"`, `dueDate:"2026-12-10"` e `startDate`; nao informe `dueDay` nem `endDate`.
+- `PUT /v1/payables/:id` envia o cadastro completo mais `version`. O tipo nao pode ser alterado. `attachmentIds` contem apenas novos uploads; anexos existentes permanecem.
+- `POST /v1/payables/:id/deactivate` e `POST /v1/payables/:id/reactivate` recebem `{"version":1}`. Versao desatualizada retorna `409 VERSION_MISMATCH`.
+
+Edicao e inativacao alteram ou cancelam apenas ocorrencias abertas cujo vencimento era posterior ao dia atual no fuso da igreja; ocorrencias passadas, de hoje, pagas e canceladas sao preservadas. Ao reativar, ocorrencias canceladas permanecem canceladas e somente competencias futuras ainda inexistentes podem ser criadas. Em meses sem o dia configurado, o vencimento e o ultimo dia do mes. Contas mensais geram competencias desde o inicio; a geracao e idempotente e ocorre ao criar/alterar contas, ao listar contas ou ocorrencias e ao consultar o resumo do dashboard, inclusive com `WORKER=false`. Sao antecipados pelo menos 93 dias; a consulta de ocorrencias pode pedir ate dois anos futuros por `from` ou `to` (`422 OCCURRENCE_HORIZON_EXCEEDED` acima desse limite). O dashboard mantem seu cache existente de ate 60 segundos.
+
+Contas mensais legadas sem data de inicio nao geram ocorrencias e sao informadas no log da API; corrija a data pelo cadastro da conta.
+
+### Ocorrencias e baixas
+
+- `GET /v1/payable-occurrences` aceita `from`, `to`, `payableId`, `status=OPEN|PAID|CANCELED|ALL`, `page` e `pageSize`; o padrao de status e `OPEN`. Sem datas, `meta.totals` considera as ocorrencias abertas do mes atual da igreja mais todas as vencidas, sem contar duas vezes as vencidas do mes atual; ocorrencias futuras de outros meses nao entram. Com `from` e/ou `to`, considera apenas as ocorrencias dentro dos limites informados, inclusive para as vencidas. Em ambos os casos respeita os demais filtros, independe da pagina e nao altera os registros da listagem. Os campos sao `openCount`, `openAmount` e `overdueCount`; valor previsto ausente nao contribui para a soma. `GET /v1/payable-occurrences/:id` retorna detalhe e historico de pagamentos.
+- `POST /v1/payable-occurrences/:id/cancel` recebe `{"reason":"Cobranca indevida"}` e cancela apenas ocorrencia aberta.
+- `POST /v1/payable-occurrences/:id/payments` exige `Idempotency-Key` e recebe `{"paidAt":"2026-11-20","amount":"145.50","categoryId":"<uuid>","notes":null,"attachmentIds":["<uuid>"]}`. Uma baixa quita integralmente a ocorrencia, mesmo quando o valor difere do previsto. A categoria escolhida deve estar ativa e sera usada na despesa gerada. A baixa, a despesa e os comprovantes sao confirmados na mesma transacao. Use a mesma chave e corpo para repeticao segura.
+- `GET /v1/payments` aceita `from`, `to`, `payableId`, `occurrenceId`, `status=ACTIVE|REVERSED|ALL`, `page` e `pageSize`; o padrao e `ALL`. `meta.totals.activeAmount` soma apenas pagamentos ativos do filtro. `GET /v1/payments/:id` inclui comprovantes e `isMonthClosed`.
+- `POST /v1/payments/:id/reverse` recebe `{"reason":"Pagamento duplicado"}`. Estorna a baixa, cancela logicamente a despesa e reabre a ocorrencia; se a conta estiver inativa e o vencimento ainda for futuro, a ocorrencia passa a cancelada. Historico e comprovantes sao mantidos.
+
+Uma ocorrencia nao pode ter duas baixas ativas (`409 ALREADY_PAID`). Data futura respeita `allowFutureDates`; baixa ou estorno em mes fechado retornam `409 MONTH_CLOSED`. Mesmo quando `isMonthClosed` for `false`, trate esse erro, pois o estado pode mudar. Reutilizar uma chave de idempotencia com outro corpo retorna `422 IDEMPOTENCY_KEY_REUSED`.
+
+### Anexos e comprovante obrigatorio
+
+`GET/PUT /v1/tenant/settings` inclui `requirePaymentReceipt`, inicialmente `true`; a verificacao ocorre no servidor. Para contratos e boletos, reserve o upload com `POST /v1/payable-attachments/uploads` e `purpose:"PAYABLE"`; para comprovantes de baixa use `purpose:"PAYMENT"`. O corpo tambem exige `fileName`, `mimeType` e `sizeBytes`, e a resposta e o envio ao Storage seguem o mesmo processo descrito em comprovantes de despesas. Envie os IDs em `attachmentIds` ao criar/editar a conta ou criar a baixa, respectivamente. Se obrigatorio, omitir comprovante retorna `422 PAYMENT_RECEIPT_REQUIRED`. Arquivos pendentes pertencem ao usuario que iniciou o upload e expiram apos 24 horas. `GET /v1/payable-attachments/:id/url` gera URL temporaria; `DELETE /v1/payable-attachments/:id` cancela upload pendente ou remove contrato/boleto confirmado. Comprovantes confirmados de pagamentos nao podem ser removidos; estornos preservam os arquivos.
+
+## Fechamento mensal
+
+- `GET /v1/monthly-closings/current` e `GET /v1/monthly-closings/:year/:month` (`month:read`): situacao do mes (`OPEN|CLOSED`), abertura (`amount` nulo quando nao definida; nunca presumida como zero), totais, composicao das entradas, conferencias (`previousMonth`, `openingDefined`, `overduePayables`), `closeBlockers`, meses posteriores fechados e historico auditado. Meses fechados usam o snapshot.
+- `PUT /v1/monthly-closings/:year/:month/opening-balance` (`month:set-opening-balance`): `{"amount":"42350.00","reason":null}`. A primeira definicao (sem mes anterior fechado) e `MANUAL`; alterar uma abertura existente exige `reason` (`422 REASON_REQUIRED`) e grava `ADJUSTED` quando a abertura era herdada. Mes fechado retorna `409 MONTH_CLOSED`.
+- `POST /v1/monthly-closings/:year/:month/close` (`month:close`): exige abertura definida (`422 OPENING_UNDEFINED`), mes ja iniciado (`422 MONTH_IN_FUTURE`) e, havendo historico anterior, o mes anterior fechado (`409 PREVIOUS_MONTH_OPEN`). Contas vencidas apenas geram aviso registrado no snapshot. O saldo acumulado vira a abertura `CARRIED_OVER` do mes seguinte, salvo se ele ja tiver ajuste manual.
+- `PUT|DELETE /v1/monthly-closings/:year/:month/cash-on-hand/:weekStart` (`month:set-cash-on-hand`): saldo em maos por semana, `{"amount":"350.00","notes":null}`. As semanas seguem `weekStartsOn` e sao recortadas ao mes (a primeira comeca no dia 1); `weekStart` fora dessa lista retorna `422 INVALID_WEEK`, semana futura `422 WEEK_IN_FUTURE` e mes fechado `409 MONTH_CLOSED`. A tabela `cash_on_hand_entries` (migration `20261130100000_weekly_cash_on_hand.sql`) mantem `monthly_balances.cash_on_hand` igual a soma das semanas por trigger, entao snapshot, painel e relatorio mensal somam o total ao saldo acumulado. Semanas sem valor contam como zero no fechamento. A migration converte o valor mensal ja informado em meses abertos em lancamento da primeira semana.
+- `POST /v1/monthly-closings/:year/:month/reopen` (`month:reopen`): `{"reason":"Revisar lancamento","cascade":false}`. Com meses posteriores fechados retorna `409 LATER_MONTH_CLOSED`; `cascade:true` reabre do mais recente para o selecionado e exige `cascadeReopen` habilitado e perfil `TENANT_ADMIN` (`403 CASCADE_REOPEN_NOT_ALLOWED`).
+
+## Usuarios e convites
+
+Todas as rotas exigem `users:manage` (somente `TENANT_ADMIN`). A migration `20261201100000_team_access.sql` cria as funcoes `security definer` que expoem e-mail e situacao do MFA apenas para a igreja da transacao, alem das colunas de motivo da situacao em `tenant_memberships`.
+
+- `GET /v1/team`: usuarios nao removidos (perfis, e-mail, MFA verificado, membro vinculado, `isSelf`), convites ainda nao aceitos nem revogados (`PENDING|EXPIRED`, `createdByPlatform`), `requireMfaRoles` e validade padrao dos convites.
+- `POST /v1/team/invitations` `{"email","roles":["TREASURER"],"name"?,"memberId"?}`: devolve o convite e o `token` uma unica vez (o banco guarda so o hash; validade de 7 dias). E-mail com acesso retorna `409 ALREADY_HAS_ACCESS`; convite em aberto para o mesmo e-mail, `409 INVITATION_PENDING`.
+- `POST /v1/team/invitations/:id/resend`: novo token e nova validade; o link anterior deixa de funcionar. `POST /v1/team/invitations/:id/revoke` revoga. Convites emitidos pela plataforma retornam `403 PLATFORM_INVITATION_READONLY`.
+- `PUT /v1/team/users/:id/roles` `{"roles","reason"}` e `PUT /v1/team/users/:id/status` `{"status":"ACTIVE|SUSPENDED|REMOVED","reason"}` (`:id` = associacao): nunca sobre si mesmo (`403 SELF_CHANGE_FORBIDDEN`); o banco impede ficar sem administrador ativo (`409 LAST_TENANT_ADMIN`). Remover apaga os perfis; para voltar, a pessoa precisa de novo convite.
+- `PUT /v1/team/users/:id/member` `{"memberId": uuid|null}`: vincula o cadastro de membro; um membro so pode estar em uma associacao nao removida (`409 MEMBER_ALREADY_LINKED`).
+
+## Taxas associativas
+
+- `GET /v1/settings/fees/calculate?year&month` (`fees:calculate`: `TENANT_ADMIN`, `TREASURER`): consulta, nao gera despesa. Base = contribuicoes `ACTIVE` do mes cujo tipo tem `counts_for_fees`, discriminada por tipo (`base.byType`); tipos com lancamentos fora da base vem em `excluded`. Para cada regra ativa (ordem `sortOrder`), `gross` (base x percentual, meio para cima em 2 casas) e `final` apos o arredondamento: `HALF_UP_2` mantem o valor (base zero = 0,00); `LEGACY_CENTS_09` descarta os centavos e fixa ,09 (base zero = 0,09). `total` soma os valores finais. Toda a aritmetica e feita em centavos inteiros.
+- `GET|PUT /v1/settings/fees` (`tenant-settings:write`): regras por igreja.
+
+## Auditoria
+
+Rotas com `audit:read` (`TENANT_ADMIN`, `FISCAL`, `PRESIDENT`), somente leitura sobre `audit_log` (append-only no banco).
+
+- `GET /v1/audit`: mais recente primeiro, com filtros `from`/`to` (datas no fuso da igreja, `to` inclusivo), `actor` (id do usuario, `SYSTEM` ou `V1`), `entity`, `action` e `q` (id do registro, id da solicitacao, motivo ou conteudo gravado). Paginacao por cursor: `limit` (1-100, padrao 25) e `nextCursor`. Cada item traz `record`, uma referencia legivel do registro (membro, descricao e mes da despesa, mes do fechamento, nome do usuario).
+- `GET /v1/audit/:id`: registro completo com `before`, `after`, `reason` e `requestId`, mais `snapshot` (retrato do registro antes e depois da operacao) e `history` (outras operacoes sobre o mesmo registro). Quando a operacao grava so parte dos dados (ex.: cancelamento grava apenas a situacao), o retrato e montado aplicando em ordem as operacoes anteriores do mesmo registro (`snapshot.reconstructed = true`). Entidades com formatos diferentes por acao (fechamento mensal, dados da igreja) mostram so o que foi gravado.
+- Dados pessoais de membros (telefone, e-mail, endereco, datas, consentimento) chegam como `[restrito]` e ficam fora da busca para perfis sem `members:read-detail` (ex.: fiscal). Criacao, alteracao e exclusao de membros e criacao de cadastros auxiliares passaram a gravar o registro completo.
+- `GET /v1/audit/filters`: responsaveis, entidades e acoes presentes na auditoria da igreja.
+- `GET /v1/audit/export`: CSV (separador `;`, UTF-8 com BOM) com os mesmos filtros, ate 10.000 linhas; celulas iniciadas por `= + - @` recebem `'` para nao virarem formula na planilha.
 
 ## Membros
 

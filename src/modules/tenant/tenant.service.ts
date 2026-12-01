@@ -102,12 +102,13 @@ export class TenantService {
       allow_future_dates: boolean;
       payable_window_days: number;
       payable_alert_days: number;
+      require_payment_receipt: boolean;
       attachment_max_mb: number;
       attachment_max_files: number;
       require_mfa_roles: string[];
       cascade_reopen: boolean;
     }>`
-      select week_starts_on, allow_future_dates, payable_window_days, payable_alert_days,
+      select week_starts_on, allow_future_dates, payable_window_days, payable_alert_days, require_payment_receipt,
              attachment_max_mb, attachment_max_files, require_mfa_roles, cascade_reopen
         from tenant_settings
        where tenant_id = ${tenantId}::uuid
@@ -121,6 +122,7 @@ export class TenantService {
       allowFutureDates: row.allow_future_dates,
       payableWindowDays: row.payable_window_days,
       payableAlertDays: row.payable_alert_days,
+      requirePaymentReceipt: row.require_payment_receipt,
       attachmentMaxMb: row.attachment_max_mb,
       attachmentMaxFiles: row.attachment_max_files,
       requireMfaRoles: row.require_mfa_roles,
@@ -165,6 +167,13 @@ export class TenantService {
       await sql`
         update tenant_settings
            set payable_alert_days = ${payload.payableAlertDays}, updated_at = now()
+         where tenant_id = ${tenantId}::uuid
+      `.execute(this.database);
+    }
+    if (payload.requirePaymentReceipt !== undefined) {
+      await sql`
+        update tenant_settings
+           set require_payment_receipt = ${payload.requirePaymentReceipt}, updated_at = now()
          where tenant_id = ${tenantId}::uuid
       `.execute(this.database);
     }

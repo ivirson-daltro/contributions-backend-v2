@@ -79,26 +79,26 @@ begin
     assert false;
   exception when sqlstate 'P0001' then get stacked diagnostics m = message_text; assert m like 'MONTH_CLOSED%', m; end;
 
-  -- saldo em mãos é obrigatório para fechar; zero é válido e entra no snapshot
-  insert into monthly_balances (tenant_id, year, month, opening_balance)
-  values (app_tenant_id(), 2099, 1, 100);
-  begin
-    update monthly_balances set closed_at = now(), closing_snapshot = '{}'::jsonb where year = 2099 and month = 1;
-    assert false;
-  exception when sqlstate 'P0001' then get stacked diagnostics m = message_text; assert m like 'CASH_ON_HAND_REQUIRED%', m; end;
-  begin
-    update monthly_balances set cash_on_hand = -1 where year = 2099 and month = 1;
-    assert false;
-  exception when check_violation then null; end;
-  update monthly_balances set cash_on_hand = 25.50 where year = 2099 and month = 1;
+  -- saldo em mãos é calculado: o 6º parâmetro é a abertura em mãos, que vira parte do
+  -- acumulado (não é somada de novo) e separa o que está em mãos do que está no banco
+  insert into monthly_balances (tenant_id, year, month, opening_balance, opening_cash)
+  values (app_tenant_id(), 2099, 1, 100, 25.50);
   assert (v2_month_snapshot(app_tenant_id(), 2099, 1, 100, 'APP', 25.50)->>'balance')::numeric = 0;
-  assert (v2_month_snapshot(app_tenant_id(), 2099, 1, 100, 'APP', 25.50)->>'final_balance')::numeric = 25.50;
-  assert (v2_month_snapshot(app_tenant_id(), 2099, 1, 100, 'APP', 25.50)->>'accumulated')::numeric = 125.50;
-  update monthly_balances set closed_at = now(),
+  assert (v2_month_snapshot(app_tenant_id(), 2099, 1, 100, 'APP', 25.50)->>'final_balance')::numeric = 0;
+  assert (v2_month_snapshot(app_tenant_id(), 2099, 1, 100, 'APP', 25.50)->>'accumulated')::numeric = 100;
+  assert (v2_month_snapshot(app_tenant_id(), 2099, 1, 100, 'APP', 25.50)->>'cash_on_hand')::numeric = 25.50;
+  assert (v2_month_snapshot(app_tenant_id(), 2099, 1, 100, 'APP', 25.50)->>'bank')::numeric = 74.50;
+  -- carga da v1 (5 argumentos): abertura em mãos zero
+  assert (v2_month_snapshot(app_tenant_id(), 2099, 1, 100, 'V1_MIGRATION')->>'cash_on_hand')::numeric = 0;
+  update monthly_balances set closed_at = now(), cash_on_hand = 25.50,
          closing_snapshot = v2_month_snapshot(app_tenant_id(), 2099, 1, 100, 'APP', 25.50)
    where year = 2099 and month = 1;
   begin
     update monthly_balances set cash_on_hand = 0 where year = 2099 and month = 1;
+    assert false;
+  exception when sqlstate 'P0001' then get stacked diagnostics m = message_text; assert m like 'MONTH_CLOSED%', m; end;
+  begin
+    update monthly_balances set opening_cash = 0 where year = 2099 and month = 1;
     assert false;
   exception when sqlstate 'P0001' then get stacked diagnostics m = message_text; assert m like 'MONTH_CLOSED%', m; end;
   update monthly_balances set closed_at = null, closing_snapshot = null where year = 2099 and month = 1;

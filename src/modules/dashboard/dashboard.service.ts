@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, InternalServerErrorException, NotFound
 import { sql } from "kysely";
 import { AuditService } from "../../common/audit/audit.service";
 import { TenantTransactions } from "../../common/database/database.module";
+import { OccurrencesService } from "../payables/occurrences.service";
 
 type JsonAmounts = Record<string, string | number>;
 
@@ -72,7 +73,7 @@ const PAYMENT_KINDS = ["CASH", "PIX", "CARD", "TRANSFER", "CHECK", "OTHER"];
 export class DashboardService {
   private readonly cache = new Map<string, CachedResult>();
 
-  constructor(private readonly transactions: TenantTransactions, private readonly audit: AuditService) {}
+  constructor(private readonly transactions: TenantTransactions, private readonly audit: AuditService, private readonly occurrences: OccurrencesService) {}
 
   async updateCard(tenantId: string, userId: string, contributionTypeId: string | null) {
     return this.transactions.withTenantTx({ tenantId, userId }, async (transaction) => {
@@ -142,6 +143,7 @@ export class DashboardService {
   }
 
   async getSummary(tenantId: string, userId: string, canReadPayables: boolean) {
+    await this.transactions.withTenantTx({ tenantId, userId }, (trx) => this.occurrences.generate(trx, tenantId));
     const summary = await this.cached(
       `${tenantId}:summary`,
       () =>
@@ -287,13 +289,21 @@ export class DashboardService {
                   )
                   else et.month
                 end as expense,
+                -- Saldo em mãos: foto do fechamento ou calculado até hoje (abertura em mãos
+                -- + contribuições em dinheiro − despesas em dinheiro − depósitos + saques)
                 case when mb.closed_at is not null
                   then coalesce(
                     (mb.closing_snapshot->>'cash_on_hand')::numeric,
                     mb.cash_on_hand
                   )
-                  else mb.cash_on_hand
+                  else (v2_month_cash(
+                    ${tenantId}::uuid, p.year, p.month,
+                    v2_month_opening_cash(${tenantId}::uuid, p.year, p.month), p.today
+                  )->>'cash_on_hand')::numeric
                 end as cash_on_hand,
+                case when mb.closed_at is not null
+                  then (mb.closing_snapshot->>'accumulated')::numeric
+                end as accumulated_snapshot,
                 case when mb.closed_at is not null
                   then coalesce(
                     mb.closing_snapshot->'income_by_kind',
@@ -346,7 +356,7 @@ export class DashboardService {
                   jsonb_agg(jsonb_build_object(
                     'id', o.id,
                     'payableId', o.payable_id,
-                    'description', payable.description,
+                    'description', coalesce(o.description_snapshot, payable.description),
                     'dueDate', o.due_date::text,
                     'expectedAmount', o.amount::text
                   ) order by o.due_date, o.id)
@@ -357,7 +367,7 @@ export class DashboardService {
                   jsonb_agg(jsonb_build_object(
                     'id', o.id,
                     'payableId', o.payable_id,
-                    'description', payable.description,
+                    'description', coalesce(o.description_snapshot, payable.description),
                     'dueDate', o.due_date::text,
                     'expectedAmount', o.amount::text
                   ) order by o.due_date, o.id)
@@ -403,12 +413,10 @@ export class DashboardService {
               mv.opening_defined,
               mv.cash_on_hand,
               mv.income - mv.expense as month_balance,
-              case when mv.cash_on_hand is not null
-                then mv.income - mv.expense + mv.cash_on_hand
-                else null
-              end as final_balance,
-              case when mv.opening_defined and mv.cash_on_hand is not null
-                then mv.effective_opening + mv.income - mv.expense + mv.cash_on_hand
+              -- O dinheiro em mãos já está nas entradas: não é somado de novo
+              mv.income - mv.expense as final_balance,
+              case when mv.accumulated_snapshot is not null then mv.accumulated_snapshot
+                when mv.opening_defined then mv.effective_opening + mv.income - mv.expense
                 else null
               end as accumulated,
               mt.active_members,

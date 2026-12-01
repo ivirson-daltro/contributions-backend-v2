@@ -15,6 +15,7 @@ export const tenantSettingsSchema = z
     allowFutureDates: z.boolean().optional(),
     payableWindowDays: z.number().int().min(0).max(60).optional(),
     payableAlertDays: z.number().int().min(0).max(30).optional(),
+    requirePaymentReceipt: z.boolean().optional(),
     attachmentMaxMb: z.number().int().min(1).max(25).optional(),
     attachmentMaxFiles: z.number().int().min(1).max(20).optional(),
     requireMfaRoles: z.array(z.enum(["TENANT_ADMIN", "TREASURER"])).optional(),

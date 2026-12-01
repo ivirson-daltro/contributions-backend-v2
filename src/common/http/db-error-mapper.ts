@@ -90,6 +90,20 @@ export function mapDatabaseError(
           detail: "Esta ocorrência já foi paga.",
         };
       }
+      if (constraint === "invitations_one_pending") {
+        return {
+          status: 409,
+          code: "INVITATION_PENDING",
+          detail: "Já existe um convite pendente para este e-mail.",
+        };
+      }
+      if (constraint === "tenant_memberships_member_uk") {
+        return {
+          status: 409,
+          code: "MEMBER_ALREADY_LINKED",
+          detail: "Este membro já está vinculado a outro acesso ativo.",
+        };
+      }
       if (constraint.includes("slug")) {
         return {
           status: 409,

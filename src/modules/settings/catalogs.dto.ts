@@ -28,3 +28,9 @@ export const feeRulesSchema = z.object({
 export class CatalogDto extends createZodDto(catalogSchema) {}
 export class CatalogQueryDto extends createZodDto(catalogQuerySchema) {}
 export class FeeRulesDto extends createZodDto(feeRulesSchema) {}
+
+export const feeCalculationQuerySchema = z.object({
+  year: z.coerce.number().int().min(2000).max(2200),
+  month: z.coerce.number().int().min(1).max(12),
+}).strict();
+export class FeeCalculationQueryDto extends createZodDto(feeCalculationQuerySchema) {}

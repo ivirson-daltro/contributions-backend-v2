@@ -5,7 +5,8 @@ import { CurrentUser } from "../../common/auth/current-user.decorator";
 import { RequirePermissions } from "../../common/authorization/require-permissions.decorator";
 import { CurrentTenant } from "../../common/tenant/current-tenant.decorator";
 import { TenantRequestContext } from "../../common/tenant/tenant-context";
-import { CatalogDto, CatalogQueryDto, FeeRulesDto } from "./catalogs.dto";
+import { CatalogDto, CatalogQueryDto, FeeCalculationQueryDto, FeeRulesDto } from "./catalogs.dto";
+import { FeesService } from "./fees.service";
 import { CatalogsService } from "./catalogs.service";
 
 @ApiTags("settings")
@@ -13,7 +14,7 @@ import { CatalogsService } from "./catalogs.service";
 @ApiHeader({ name: "x-tenant-id", required: true })
 @Controller("settings")
 export class CatalogsController {
-  constructor(private readonly service: CatalogsService) {}
+  constructor(private readonly service: CatalogsService, private readonly fees: FeesService) {}
 
   @Get("catalogs/:catalog")
   @RequirePermissions("catalogs:read")
@@ -47,6 +48,18 @@ export class CatalogsController {
     @Param("catalog") catalog: string, @Param("id", ParseUUIDPipe) id: string,
   ) {
     return this.service.delete(tenant.tenantId!, user.userId, catalog, id);
+  }
+
+  @Get("fees/calculate")
+  @RequirePermissions("fees:calculate")
+  @ApiOperation({ summary: "Calcula as taxas associativas do mês (consulta: não gera despesa)" })
+  @ApiQuery({ name: "year", required: true })
+  @ApiQuery({ name: "month", required: true })
+  calculateFees(
+    @CurrentUser() user: AuthenticatedUser, @CurrentTenant() tenant: TenantRequestContext,
+    @Query() query: FeeCalculationQueryDto,
+  ) {
+    return this.fees.calculate(tenant.tenantId!, user.userId, { year: query.year, month: query.month });
   }
 
   @Get("fees")

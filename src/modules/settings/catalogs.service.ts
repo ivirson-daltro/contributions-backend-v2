@@ -47,8 +47,9 @@ export class CatalogsService {
         values (${tenantId}::uuid, ${body.description}, ${body.active ?? true} ${extraValues}) returning id
       `.execute(trx);
       const id = result.rows[0].id;
-      await this.audit.record(trx, { action: "CATALOG_CREATED", entity: catalogTables[catalog], entityId: id });
-      return this.findItem(trx, tenantId, catalog, id);
+      const created = await this.findItem(trx, tenantId, catalog, id);
+      await this.audit.record(trx, { action: "CATALOG_CREATED", entity: catalogTables[catalog], entityId: id, after: created });
+      return created;
     });
   }
 
@@ -164,7 +165,8 @@ export class CatalogsService {
       : kind === "payment-methods" ? sql`, 'kind', c.kind` : sql``;
     const usage = kind === "member-types" ? sql`(select count(*) from members x where x.tenant_id = c.tenant_id and x.member_type_id = c.id)`
       : kind === "contribution-types" ? sql`(select count(*) from contributions x where x.tenant_id = c.tenant_id and x.contribution_type_id = c.id)`
-      : kind === "payment-methods" ? sql`(select count(*) from contributions x where x.tenant_id = c.tenant_id and x.payment_method_id = c.id)`
+      : kind === "payment-methods" ? sql`((select count(*) from contributions x where x.tenant_id = c.tenant_id and x.payment_method_id = c.id)
+           + (select count(*) from expenses x where x.tenant_id = c.tenant_id and x.payment_method_id = c.id))`
       : sql`((select count(*) from expenses x where x.tenant_id = c.tenant_id and x.category_id = c.id)
            + (select count(*) from payables x where x.tenant_id = c.tenant_id and x.category_id = c.id))`;
     const result = await sql<{ item: CatalogItem }>`

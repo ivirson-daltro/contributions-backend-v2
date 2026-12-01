@@ -12,6 +12,12 @@ import { ContributionsModule } from "./modules/contributions/contributions.modul
 import { PlatformModule } from "./modules/platform/platform.module";
 import { MembersModule } from "./modules/members/members.module";
 import { SettingsModule } from "./modules/settings/settings.module";
+import { ExpensesModule } from "./modules/expenses/expenses.module";
+import { AttachmentsModule } from "./modules/attachments/attachments.module";
+import { PayablesModule } from "./modules/payables/payables.module";
+import { ClosingsModule } from "./modules/closings/closings.module";
+import { TeamModule } from "./modules/team/team.module";
+import { AuditLogModule } from "./modules/audit/audit.module";
 
 @Module({
   imports: [
@@ -25,6 +31,12 @@ import { SettingsModule } from "./modules/settings/settings.module";
     ContributionsModule,
     MembersModule,
     SettingsModule,
+    ExpensesModule,
+    AttachmentsModule,
+    PayablesModule,
+    ClosingsModule,
+    TeamModule,
+    AuditLogModule,
     HealthModule,
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),
   ],

@@ -80,6 +80,7 @@ export class SettingsController {
     allowFutureDates: { type: "boolean" },
     payableWindowDays: { type: "integer", minimum: 0, maximum: 60 },
     payableAlertDays: { type: "integer", minimum: 0, maximum: 30 },
+    requirePaymentReceipt: { type: "boolean" },
     attachmentMaxMb: { type: "integer", minimum: 1, maximum: 25 },
     attachmentMaxFiles: { type: "integer", minimum: 1, maximum: 20 },
     requireMfaRoles: { type: "array", items: { type: "string", enum: ["TENANT_ADMIN", "TREASURER"] } },

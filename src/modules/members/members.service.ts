@@ -54,6 +54,15 @@ const memberJson = sql`
   )
 `;
 
+/** Retrato do membro gravado na auditoria (sem metadados técnicos) */
+export function memberSnapshot(member: Member): Omit<Member, "createdBy" | "createdAt" | "updatedAt"> {
+  const snapshot: Partial<Member> = { ...member };
+  delete snapshot.createdBy;
+  delete snapshot.createdAt;
+  delete snapshot.updatedAt;
+  return snapshot as Omit<Member, "createdBy" | "createdAt" | "updatedAt">;
+}
+
 @Injectable()
 export class MembersService {
   constructor(
@@ -158,7 +167,7 @@ export class MembersService {
       const id = inserted.rows[0]?.id;
       if (!id) throw new InternalServerErrorException({ code: "INTERNAL" });
       const member = await this.findMember(trx, tenantId, id);
-      await this.audit.record(trx, { action: "MEMBER_CREATED", entity: "member", entityId: id });
+      await this.audit.record(trx, { action: "MEMBER_CREATED", entity: "member", entityId: id, after: memberSnapshot(member) });
       return member;
     });
   }
@@ -196,7 +205,8 @@ export class MembersService {
       const member = await this.findMember(trx, tenantId, id);
       await this.audit.record(trx, {
         action: "MEMBER_UPDATED", entity: "member", entityId: id,
-        after: { changedFields: Object.keys(payload) },
+        before: memberSnapshot(before),
+        after: { ...memberSnapshot(member), changedFields: Object.keys(payload) },
       });
       return member;
     });
@@ -220,7 +230,7 @@ export class MembersService {
         update members set deleted_at = now()
          where tenant_id = ${tenantId}::uuid and id = ${id}::uuid and deleted_at is null
       `.execute(trx);
-      await this.audit.record(trx, { action: "MEMBER_DELETED", entity: "member", entityId: id });
+      await this.audit.record(trx, { action: "MEMBER_DELETED", entity: "member", entityId: id, before: memberSnapshot(member) });
       return { id };
     });
   }
