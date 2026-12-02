@@ -17,6 +17,7 @@ import { AttachmentsModule } from "./modules/attachments/attachments.module";
 import { PayablesModule } from "./modules/payables/payables.module";
 import { ClosingsModule } from "./modules/closings/closings.module";
 import { TeamModule } from "./modules/team/team.module";
+import { ProfileModule } from "./modules/profile/profile.module";
 import { AuditLogModule } from "./modules/audit/audit.module";
 
 @Module({
@@ -36,6 +37,7 @@ import { AuditLogModule } from "./modules/audit/audit.module";
     PayablesModule,
     ClosingsModule,
     TeamModule,
+    ProfileModule,
     AuditLogModule,
     HealthModule,
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),
