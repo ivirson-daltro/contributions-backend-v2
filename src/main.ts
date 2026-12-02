@@ -2,7 +2,6 @@ import "dotenv/config";
 import "reflect-metadata";
 import { randomUUID } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
-import { RequestMethod } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import helmet from "helmet";
@@ -25,12 +24,6 @@ async function bootstrap() {
   app.use(helmet());
   app.enableCors({
     origin: environment.CORS_ORIGINS.split(",").map((origin) => origin.trim()),
-  });
-  app.setGlobalPrefix("v1", {
-    exclude: [
-      { path: "health", method: RequestMethod.GET },
-      { path: "health/ready", method: RequestMethod.GET },
-    ],
   });
   app.useGlobalPipes(new ZodValidationPipe());
 

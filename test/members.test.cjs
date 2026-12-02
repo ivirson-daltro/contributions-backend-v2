@@ -180,26 +180,25 @@ test("rotas de membros e catálogo são registradas sem encobrir lookup e all", 
   const { AppModule } = require("../dist/app.module");
   const app = await NestFactory.create(AppModule, { logger: false });
   try {
-    app.setGlobalPrefix("v1");
     const document = SwaggerModule.createDocument(app, new DocumentBuilder().addBearerAuth().build());
-    assert.ok(document.paths["/v1/members"].get);
-    assert.ok(document.paths["/v1/members"].post);
-    assert.ok(document.paths["/v1/members/{id}"].get);
-    assert.ok(document.paths["/v1/members/{id}"].put);
-    assert.ok(document.paths["/v1/members/{id}"].delete);
-    assert.ok(document.paths["/v1/members/contributors/year"].get);
-    assert.ok(document.paths["/v1/members/contributors/year/report"].get);
-    assert.ok(document.paths["/v1/catalogs/member-types"].get);
+    assert.ok(document.paths["/members"].get);
+    assert.ok(document.paths["/members"].post);
+    assert.ok(document.paths["/members/{id}"].get);
+    assert.ok(document.paths["/members/{id}"].put);
+    assert.ok(document.paths["/members/{id}"].delete);
+    assert.ok(document.paths["/members/contributors/year"].get);
+    assert.ok(document.paths["/members/contributors/year/report"].get);
+    assert.ok(document.paths["/catalogs/member-types"].get);
     await app.init();
     const routes = app.getHttpAdapter().getInstance().router.stack
       .filter((layer) => layer.route && layer.route.methods.get)
       .map((layer) => layer.route.path);
-    assert.ok(routes.indexOf("/v1/members/lookup") >= 0);
-    assert.ok(routes.indexOf("/v1/members/all") >= 0);
-    assert.ok(routes.indexOf("/v1/members/:id") > routes.indexOf("/v1/members/lookup"));
-    assert.ok(routes.indexOf("/v1/members/:id") > routes.indexOf("/v1/members/all"));
-    assert.ok(routes.includes("/v1/members/contributors/year"));
-    assert.ok(routes.includes("/v1/members/contributors/year/report"));
+    assert.ok(routes.indexOf("/members/lookup") >= 0);
+    assert.ok(routes.indexOf("/members/all") >= 0);
+    assert.ok(routes.indexOf("/members/:id") > routes.indexOf("/members/lookup"));
+    assert.ok(routes.indexOf("/members/:id") > routes.indexOf("/members/all"));
+    assert.ok(routes.includes("/members/contributors/year"));
+    assert.ok(routes.includes("/members/contributors/year/report"));
   } finally {
     await app.close();
   }

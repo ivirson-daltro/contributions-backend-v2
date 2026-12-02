@@ -87,19 +87,18 @@ test("Swagger registra endpoints de despesas, anexos, idempotência e relatório
   const { AppModule } = require("../dist/app.module");
   const app = await NestFactory.create(AppModule, { logger: false });
   try {
-    app.setGlobalPrefix("v1");
     const document = SwaggerModule.createDocument(app, new DocumentBuilder().addBearerAuth().build());
-    assert.ok(document.paths["/v1/expenses"].get);
-    const create = document.paths["/v1/expenses"].post;
+    assert.ok(document.paths["/expenses"].get);
+    const create = document.paths["/expenses"].post;
     assert.ok(create.parameters.some((parameter) => parameter.name === "Idempotency-Key" && parameter.required));
-    assert.ok(document.paths["/v1/expenses/{id}"].get);
-    assert.ok(document.paths["/v1/expenses/{id}"].put);
-    assert.ok(document.paths["/v1/expenses/{id}/void"].post);
-    const report = document.paths["/v1/expenses/monthly-report"].get;
+    assert.ok(document.paths["/expenses/{id}"].get);
+    assert.ok(document.paths["/expenses/{id}"].put);
+    assert.ok(document.paths["/expenses/{id}/void"].post);
+    const report = document.paths["/expenses/monthly-report"].get;
     assert.equal(report.responses["200"].content["application/pdf"].schema.format, "binary");
-    assert.ok(document.paths["/v1/attachments/uploads"].post);
-    assert.ok(document.paths["/v1/attachments/{id}/url"].get);
-    assert.ok(document.paths["/v1/attachments/{id}"].delete);
+    assert.ok(document.paths["/attachments/uploads"].post);
+    assert.ok(document.paths["/attachments/{id}/url"].get);
+    assert.ok(document.paths["/attachments/{id}"].delete);
   } finally {
     await app.close();
   }

@@ -254,16 +254,17 @@ test("Swagger expõe rotas, headers, filtros e campos do cadastro", async () => 
   const { AppModule } = require("../dist/app.module");
   const app = await NestFactory.create(AppModule, { logger: false });
   try {
-    app.setGlobalPrefix("v1");
     const document = SwaggerModule.createDocument(app, new DocumentBuilder().addBearerAuth().build());
-    const contributions = document.paths["/v1/contributions"];
+    assert.ok(document.paths["/me"].get);
+    assert.equal(document.paths["/v1/me"], undefined);
+    const contributions = document.paths["/contributions"];
     assert.ok(contributions.get);
     assert.ok(contributions.post);
-    assert.ok(document.paths["/v1/catalogs/contribution-types"].get);
-    assert.ok(document.paths["/v1/catalogs/payment-methods"].get);
-    assert.ok(document.paths["/v1/members/lookup"].get);
-    assert.ok(document.paths["/v1/members/all"].get);
-    const report = document.paths["/v1/contributions/report"].get;
+    assert.ok(document.paths["/catalogs/contribution-types"].get);
+    assert.ok(document.paths["/catalogs/payment-methods"].get);
+    assert.ok(document.paths["/members/lookup"].get);
+    assert.ok(document.paths["/members/all"].get);
+    const report = document.paths["/contributions/report"].get;
     assert.ok(report.parameters.some((parameter) => parameter.name === "from" && parameter.required));
     assert.ok(report.parameters.some((parameter) => parameter.name === "to" && parameter.required));
     assert.ok(report.parameters.some((parameter) => parameter.name === "x-tenant-id" && parameter.required));

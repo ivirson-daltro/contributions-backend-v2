@@ -57,17 +57,16 @@ test("Swagger descreve os corpos e filtros dos novos endpoints", async () => {
   const { AppModule } = require("../dist/app.module");
   const app = await NestFactory.create(AppModule, { logger: false });
   try {
-    app.setGlobalPrefix("v1");
     const doc = SwaggerModule.createDocument(app, new DocumentBuilder().addBearerAuth().build());
-    const create = doc.paths["/v1/payables"].post;
+    const create = doc.paths["/payables"].post;
     assert.ok(create.parameters.some((parameter) => parameter.name === "Idempotency-Key" && parameter.required));
     assert.ok(create.requestBody.content["application/json"].schema.properties.dueDay);
-    assert.ok(doc.paths["/v1/payables/preview"].post.requestBody.content["application/json"].schema.properties.startDate);
-    assert.ok(doc.paths["/v1/payable-occurrences"].get.parameters.some((parameter) => parameter.name === "status"));
-    assert.ok(doc.paths["/v1/payable-occurrences/{id}/payments"].post.requestBody.content["application/json"].schema.properties.categoryId);
-    assert.ok(doc.paths["/v1/payments"].get);
-    assert.ok(doc.paths["/v1/payments/{id}/reverse"].post);
-    assert.ok(doc.paths["/v1/payable-attachments/uploads"].post.requestBody.content["application/json"].schema.properties.purpose);
+    assert.ok(doc.paths["/payables/preview"].post.requestBody.content["application/json"].schema.properties.startDate);
+    assert.ok(doc.paths["/payable-occurrences"].get.parameters.some((parameter) => parameter.name === "status"));
+    assert.ok(doc.paths["/payable-occurrences/{id}/payments"].post.requestBody.content["application/json"].schema.properties.categoryId);
+    assert.ok(doc.paths["/payments"].get);
+    assert.ok(doc.paths["/payments/{id}/reverse"].post);
+    assert.ok(doc.paths["/payable-attachments/uploads"].post.requestBody.content["application/json"].schema.properties.purpose);
   } finally {
     await app.close();
   }
