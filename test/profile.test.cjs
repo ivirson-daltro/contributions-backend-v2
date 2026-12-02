@@ -44,7 +44,7 @@ async function setup() {
   const { PGlite } = require("@electric-sql/pglite");
   const db = new PGlite();
   await db.exec(`
-    create table user_profiles (user_id uuid primary key, display_name text);
+    create table user_profiles (user_id uuid primary key, display_name text, avatar_key text, avatar_updated_at timestamptz);
     create table member_types (id uuid primary key, tenant_id uuid not null, description text not null);
     create table members (id uuid primary key, tenant_id uuid not null, name text not null, status text not null default 'ACTIVE',
       member_type_id uuid, gender text, birth_date date, entry_date date, baptism_date date,

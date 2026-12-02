@@ -6,6 +6,7 @@ import { UpdateProfileDto } from "./profile.dto";
 
 interface ProfileRow {
   display_name: string | null;
+  avatar_updated_at: string | null;
   member_id: string | null;
   member_name: string | null;
   email: string | null;
@@ -109,7 +110,7 @@ export class ProfileService {
 
   private async load(trx: Kysely<Database>, tenantId: string, membershipId: string, userId: string) {
     const result = await sql<ProfileRow>`
-      select up.display_name, m.id as member_id, m.name as member_name,
+      select up.display_name, up.avatar_updated_at::text as avatar_updated_at, m.id as member_id, m.name as member_name,
              m.email, m.phone, m.gender, m.birth_date::text as birth_date, mt.description as member_type, m.status,
              m.entry_date::text as entry_date, m.baptism_date::text as baptism_date, m.zip_code, m.street, m.number, m.complement,
              m.neighborhood, m.city, m.state
@@ -136,6 +137,7 @@ export class ProfileService {
     return {
       displayName: row.display_name,
       loginEmail: user.email ?? null,
+      avatarUpdatedAt: row.avatar_updated_at,
       member: row.member_id
         ? {
             id: row.member_id,

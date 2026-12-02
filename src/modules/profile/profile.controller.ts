@@ -1,10 +1,12 @@
-import { Body, Controller, Get, Put } from "@nestjs/common";
-import { ApiBearerAuth, ApiBody, ApiHeader, ApiOperation, ApiTags } from "@nestjs/swagger";
+import { Body, Controller, Delete, Get, Header, Put, StreamableFile, UploadedFile, UseInterceptors } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiHeader, ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { SchemaObject } from "@nestjs/swagger/dist/interfaces/open-api-spec.interface";
 import { AuthenticatedUser } from "../../common/auth/authenticated-user";
 import { CurrentUser } from "../../common/auth/current-user.decorator";
 import { CurrentTenant } from "../../common/tenant/current-tenant.decorator";
 import { TenantRequestContext } from "../../common/tenant/tenant-context";
+import { AVATAR_MAX_BYTES, AvatarFile, AvatarService } from "./avatar.service";
 import { UpdateProfileDto } from "./profile.dto";
 import { ProfileService } from "./profile.service";
 
@@ -16,7 +18,34 @@ const text = (maxLength: number): SchemaObject => ({ type: "string", nullable: t
 @ApiHeader({ name: "x-tenant-id", required: true })
 @Controller("profile")
 export class ProfileController {
-  constructor(private readonly service: ProfileService) {}
+  constructor(private readonly service: ProfileService, private readonly avatar: AvatarService) {}
+
+  @Get("avatar")
+  @Header("Cache-Control", "private, no-store")
+  @ApiOperation({ summary: "Foto de perfil do usuário logado (404 AVATAR_NOT_FOUND quando não há)" })
+  async getAvatar(@CurrentUser() user: AuthenticatedUser, @CurrentTenant() tenant: TenantRequestContext) {
+    const avatar = await this.avatar.get({ tenantId: tenant.tenantId!, userId: user.userId });
+    return new StreamableFile(avatar.data, { type: avatar.contentType });
+  }
+
+  @Put("avatar")
+  @UseInterceptors(FileInterceptor("file", { limits: { fileSize: AVATAR_MAX_BYTES, files: 1 } }))
+  @ApiConsumes("multipart/form-data")
+  @ApiBody({ schema: { type: "object", required: ["file"], properties: { file: { type: "string", format: "binary" } } } })
+  @ApiOperation({ summary: "Envia a foto de perfil (PNG, JPEG ou WebP até 5 MB; salva em 256x256 WebP, sem metadados)" })
+  uploadAvatar(
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenant() tenant: TenantRequestContext,
+    @UploadedFile() file: AvatarFile | undefined,
+  ) {
+    return this.avatar.upload({ tenantId: tenant.tenantId!, userId: user.userId }, file);
+  }
+
+  @Delete("avatar")
+  @ApiOperation({ summary: "Remove a foto de perfil" })
+  removeAvatar(@CurrentUser() user: AuthenticatedUser, @CurrentTenant() tenant: TenantRequestContext) {
+    return this.avatar.remove({ tenantId: tenant.tenantId!, userId: user.userId });
+  }
 
   @Get()
   @ApiOperation({ summary: "Perfil do usuário logado: nome de exibição e contato do membro vinculado" })
