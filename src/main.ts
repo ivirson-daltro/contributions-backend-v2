@@ -23,7 +23,9 @@ async function bootstrap() {
   });
   app.use(helmet());
   app.enableCors({
-    origin: environment.CORS_ORIGINS.split(",").map((origin) => origin.trim()),
+    origin: environment.CORS_ORIGINS.split(",").map((origin) =>
+      origin.trim().replace(/\/+$/, ""),
+    ),
   });
   app.useGlobalPipes(new ZodValidationPipe());
 
