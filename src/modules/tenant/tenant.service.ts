@@ -209,26 +209,6 @@ export class TenantService {
     return this.getSettings(user, tenantId);
   }
 
-  async createExportJob(user: AuthenticatedUser, tenantId: string) {
-    const hasPermission = await this.userHasRole(
-      user.userId,
-      tenantId,
-      "TENANT_ADMIN",
-    );
-    if (!hasPermission) throw new ForbiddenException({ code: "FORBIDDEN" });
-    return { jobId: "tenant-export-job-" + Date.now(), status: "queued" };
-  }
-
-  async getExportJob(user: AuthenticatedUser, tenantId: string, jobId: string) {
-    const hasPermission = await this.userHasRole(
-      user.userId,
-      tenantId,
-      "TENANT_ADMIN",
-    );
-    if (!hasPermission) throw new ForbiddenException({ code: "FORBIDDEN" });
-    return { jobId, status: "queued", downloadUrl: `/exports/${jobId}` };
-  }
-
   async cancelRequest(
     user: AuthenticatedUser,
     tenantId: string,

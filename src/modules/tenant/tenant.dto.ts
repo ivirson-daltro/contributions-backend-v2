@@ -29,6 +29,16 @@ export const cancelRequestSchema = z
   })
   .strict();
 
+export const tenantExportQuerySchema = z
+  .object({
+    includeMembers: z
+      .enum(["true", "false"])
+      .default("true")
+      .transform((value) => value === "true"),
+  })
+  .strict();
+
+export class TenantExportQueryDto extends createZodDto(tenantExportQuerySchema) {}
 export class TenantUpdateDto extends createZodDto(tenantUpdateSchema) {}
 export class TenantSettingsDto extends createZodDto(tenantSettingsSchema) {}
 export class CancelRequestDto extends createZodDto(cancelRequestSchema) {}

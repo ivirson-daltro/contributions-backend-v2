@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Put } from "@nestjs/common";
+import { Body, Controller, Get, Post, Put } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { CurrentUser } from "../../common/auth/current-user.decorator";
 import { AuthenticatedUser } from "../../common/auth/authenticated-user";
@@ -61,29 +61,6 @@ export class TenantController {
     @Body() payload: TenantSettingsDto,
   ) {
     return this.tenantService.updateSettings(user, tenant.tenantId!, payload);
-  }
-
-  @Post("export")
-  @ApiBearerAuth()
-  @RequirePermissions("data:export")
-  @ApiOperation({ summary: "Cria job de exportação da igreja" })
-  exportTenant(
-    @CurrentUser() user: AuthenticatedUser,
-    @CurrentTenant() tenant: TenantRequestContext,
-  ) {
-    return this.tenantService.createExportJob(user, tenant.tenantId!);
-  }
-
-  @Get("export/:jobId")
-  @ApiBearerAuth()
-  @RequirePermissions("data:export")
-  @ApiOperation({ summary: "Consulta o status da exportação" })
-  getExportJob(
-    @CurrentUser() user: AuthenticatedUser,
-    @CurrentTenant() tenant: TenantRequestContext,
-    @Param("jobId") jobId: string,
-  ) {
-    return this.tenantService.getExportJob(user, tenant.tenantId!, jobId);
   }
 
   @Post("cancel-request")

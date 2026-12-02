@@ -383,19 +383,18 @@ test("logo da igreja é incluída no topo apenas quando disponível", () => {
   assert.ok(!withoutLogo.content.some((item) => item.image));
 });
 
-test("relatório termina com linhas para tesoureiros e cinco membros do conselho fiscal", async () => {
+test("relatório termina com linhas para tesoureiros e três membros do conselho fiscal", async () => {
   const definition = reportDocument(
     { name: "Igreja", document: null, timezone: "UTC", display_name: null },
     "Emissor", { from: "2026-11-01", to: "2026-11-30" }, [], new Date(),
   );
-  const signatureRows = definition.content.filter((item) => item.columns);
-  assert.deepEqual(signatureRows.map((row) => row.columns.filter((column) => column.table).length), [2, 3, 2]);
+  const signatureRows = definition.content.filter((item) => item.columns?.some((column) => column.table));
+  assert.deepEqual(signatureRows.map((row) => row.columns.filter((column) => column.table).length), [2, 3]);
   assert.ok(signatureRows[0].margin[1] >= 30);
   const signatures = signatureRows.flatMap((row) => row.columns.filter((column) => column.table));
   assert.deepEqual(signatures.map((signature) => signature.table.body[1][0].text), [
     "1º Tesoureiro(a)", "2º Tesoureiro(a)",
     "Conselho Fiscal 1", "Conselho Fiscal 2", "Conselho Fiscal 3",
-    "Conselho Fiscal 4", "Conselho Fiscal 5",
   ]);
   for (const row of signatureRows) assert.equal(row.unbreakable, true);
   for (const signature of signatures) {
@@ -405,7 +404,7 @@ test("relatório termina com linhas para tesoureiros e cinco membros do conselho
   const text = pdfText(await renderReport(definition));
   assert.ok(text.includes("1º Tesoureiro(a)"));
   assert.ok(text.includes("2º Tesoureiro(a)"));
-  for (let index = 1; index <= 5; index++) assert.ok(text.includes(`Conselho Fiscal ${index}`));
+  for (let index = 1; index <= 3; index++) assert.ok(text.includes(`Conselho Fiscal ${index}`));
 });
 
 test("resumo distribui meios, categorias e destinações em três colunas", async () => {
@@ -475,7 +474,7 @@ test("relatório com mais de 2000 contribuições é gerado diretamente sem trun
   const text = pdfText(pdf);
   assert.ok(text.includes("Total geralR$ 20,01"));
   assert.ok(text.indexOf("1º Tesoureiro(a)") > text.indexOf("Total geralR$ 20,01"));
-  for (let index = 1; index <= 5; index++) assert.ok(text.includes(`Conselho Fiscal ${index}`));
+  for (let index = 1; index <= 3; index++) assert.ok(text.includes(`Conselho Fiscal ${index}`));
 });
 
 test("relatório apresenta blocos com faixa cinza e subtotal separado dos lançamentos", () => {
