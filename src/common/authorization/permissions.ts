@@ -36,6 +36,7 @@ export const ROLE_PERMISSIONS = {
     "ebd:report",
     "ebd:lookup-members",
     "ebd:settings",
+    "ebd:edit-member",
   ],
   TREASURER: [
     "dashboard:read",
@@ -76,6 +77,7 @@ export const ROLE_PERMISSIONS = {
     "ebd:attendance",
     "ebd:report",
     "ebd:lookup-members",
+    "ebd:edit-member",
   ],
   FISCAL: [
     "dashboard:read",
@@ -115,6 +117,7 @@ export const ROLE_PERMISSIONS = {
     "ebd:report",
     "ebd:lookup-members",
     "ebd:settings",
+    "ebd:edit-member",
   ],
   /** EBD: só as classes em que está atribuído (o recorte por classe é feito pela API) */
   EBD_TEACHER: ["ebd:read", "ebd:attendance", "ebd:notes", "ebd:report"],

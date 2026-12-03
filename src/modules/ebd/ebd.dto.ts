@@ -68,6 +68,17 @@ export const studentSchema = z.object({
 }).strict().refine((value) => value.memberId || value.name, { message: "Informe o membro ou o nome do aluno.", path: ["name"] });
 export class StudentDto extends createZodDto(studentSchema) {}
 
+/** Dados básicos do membro que a EBD pode manter; os demais campos do cadastro seguem com a secretaria */
+export const studentMemberSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  birthDate: date.nullable(),
+  gender: optionalText(40),
+  phone: optionalText(40),
+  email: z.preprocess((value) => (typeof value === "string" && !value.trim() ? null : value),
+    z.string().trim().email().max(254).nullable()),
+}).strict();
+export class StudentMemberDto extends createZodDto(studentMemberSchema) {}
+
 export const studentsQuerySchema = z.object({
   q: z.string().trim().max(120).optional(),
   classId: uuid.optional(),

@@ -7,7 +7,7 @@ import { CurrentTenant } from "../../common/tenant/current-tenant.decorator";
 import { TenantRequestContext } from "../../common/tenant/tenant-context";
 import {
   AlertsQueryDto, AttendanceDto, ClassDto, EbdSettingsDto, EnrollmentDto, LessonDto, LessonsQueryDto, LookupQueryDto, NoteDto,
-  OptionalReasonDto, PeriodDto, PeriodQueryDto, ReasonDto, StudentDto, StudentsQueryDto, TeachersDto, TransferDto,
+  OptionalReasonDto, PeriodDto, PeriodQueryDto, ReasonDto, StudentDto, StudentMemberDto, StudentsQueryDto, TeachersDto, TransferDto,
   UpdateLessonDto, UpdateNoteDto, VersionQueryDto, WithdrawDto,
 } from "./ebd.dto";
 import { EbdContext, EbdService } from "./ebd.service";
@@ -168,6 +168,26 @@ export class EbdController {
     @Param("id", ParseUUIDPipe) id: string, @Body() body: StudentDto,
   ) {
     return this.service.updateStudent(this.context(user, tenant), id, body);
+  }
+
+  @Get("students/:id/member")
+  @RequirePermissions("ebd:edit-member")
+  @ApiOperation({ summary: "Dados básicos do membro vinculado ao aluno (nome, nascimento, sexo, telefone, e-mail)" })
+  getStudentMember(@CurrentUser() user: AuthenticatedUser, @CurrentTenant() tenant: TenantRequestContext, @Param("id", ParseUUIDPipe) id: string) {
+    return this.service.getStudentMember(this.context(user, tenant), id);
+  }
+
+  @Put("students/:id/member")
+  @RequirePermissions("ebd:edit-member")
+  @ApiOperation({
+    summary: "Altera os dados básicos do membro vinculado ao aluno",
+    description: "Só nome, nascimento, sexo, telefone e e-mail, e só de membros que são alunos da EBD. Auditado como MEMBER_UPDATED (source: ebd).",
+  })
+  updateStudentMember(
+    @CurrentUser() user: AuthenticatedUser, @CurrentTenant() tenant: TenantRequestContext,
+    @Param("id", ParseUUIDPipe) id: string, @Body() body: StudentMemberDto,
+  ) {
+    return this.service.updateStudentMember(this.context(user, tenant), id, body);
   }
 
   @Get("students/:id/progress")

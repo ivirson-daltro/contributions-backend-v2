@@ -8,7 +8,7 @@ import { EBD_ALL_CLASSES_ROLES } from "../../common/authorization/permissions";
 import { Database, TenantTransactions } from "../../common/database/database.module";
 import { pageResponse, parsePagination } from "../../common/http/pagination";
 import {
-  AttendanceDto, ClassDto, EbdSettingsDto, EnrollmentDto, LessonDto, LessonsQueryDto, NoteDto, PeriodDto, StudentDto, StudentsQueryDto,
+  AttendanceDto, ClassDto, EbdSettingsDto, EnrollmentDto, LessonDto, LessonsQueryDto, NoteDto, PeriodDto, StudentDto, StudentMemberDto, StudentsQueryDto,
   TeachersDto, TransferDto, UpdateLessonDto, UpdateNoteDto,
 } from "./ebd.dto";
 
@@ -588,6 +588,64 @@ export class EbdService {
       });
       return this.studentDetail(trx, ctx, scope, id);
     });
+  }
+
+  // ---------------------------------------------------------------- cadastro do membro (pela EBD)
+  /** Dados básicos do membro vinculado ao aluno, para quem cuida da EBD manter o cadastro em dia */
+  getStudentMember(ctx: EbdContext, id: string) {
+    return this.tx(ctx, async (trx, scope) => {
+      const memberId = await this.studentMemberId(trx, ctx, scope, id);
+      return this.memberBasics(trx, ctx.tenantId, memberId);
+    });
+  }
+
+  /**
+   * Altera só nome, nascimento, sexo, telefone e e-mail do membro, e só de quem é aluno da EBD.
+   * O restante do cadastro (tipo, situação, endereço, datas da igreja) continua com a secretaria.
+   */
+  updateStudentMember(ctx: EbdContext, id: string, body: StudentMemberDto) {
+    return this.tx(ctx, async (trx, scope) => {
+      const memberId = await this.studentMemberId(trx, ctx, scope, id);
+      await sql`select 1 from members where tenant_id = ${ctx.tenantId}::uuid and id = ${memberId}::uuid for update`.execute(trx);
+      const before = await this.memberBasics(trx, ctx.tenantId, memberId);
+      await sql`
+        update members set name = ${body.name}, birth_date = ${body.birthDate}::date, gender = ${body.gender},
+               phone = ${body.phone}, email = ${body.email}
+         where tenant_id = ${ctx.tenantId}::uuid and id = ${memberId}::uuid and deleted_at is null
+      `.execute(trx);
+      const after = await this.memberBasics(trx, ctx.tenantId, memberId);
+      const changedFields = (Object.keys(after) as (keyof typeof after)[]).filter((key) => key !== "id" && after[key] !== before[key]);
+      if (changedFields.length) {
+        // Mesma ação do cadastro de membros, marcando a origem: a trilha do membro fica num lugar só
+        await this.audit.record(trx, {
+          action: "MEMBER_UPDATED", entity: "member", entityId: memberId,
+          before, after: { ...after, changedFields, source: "ebd", studentId: id },
+        });
+      }
+      return this.studentDetail(trx, ctx, scope, id);
+    });
+  }
+
+  private async studentMemberId(trx: Trx, ctx: EbdContext, scope: Scope, id: string): Promise<string> {
+    await this.assertStudentVisible(trx, ctx, scope, id);
+    const result = await sql<{ member_id: string }>`
+      select s.member_id from ebd_students s
+        join members m on m.tenant_id = s.tenant_id and m.id = s.member_id and m.deleted_at is null
+       where s.tenant_id = ${ctx.tenantId}::uuid and s.id = ${id}::uuid
+    `.execute(trx);
+    const memberId = result.rows[0]?.member_id;
+    if (!memberId) throw unprocessable("EBD_STUDENT_NOT_MEMBER", "Este aluno não está vinculado a um cadastro de membro.");
+    return memberId;
+  }
+
+  private async memberBasics(trx: Trx, tenantId: string, memberId: string) {
+    const result = await sql<{ id: string; name: string; birthDate: string | null; gender: string | null; phone: string | null; email: string | null }>`
+      select id, name, birth_date::text as "birthDate", gender, phone, email
+        from members where tenant_id = ${tenantId}::uuid and id = ${memberId}::uuid and deleted_at is null
+    `.execute(trx);
+    const member = result.rows[0];
+    if (!member) throw notFound("MEMBER_NOT_FOUND");
+    return member;
   }
 
   /** Dados mínimos no log: sem telefone nem nascimento (podem ser de criança) */
