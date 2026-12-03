@@ -164,6 +164,10 @@ export function recordLabel(row: Pick<AuditRow, "entity" | "entity_id" | "before
       const month = monthLabel(both("occurredOn"), true);
       return month ? `${description} · ${month}` : description;
     }
+    case "minute":
+      return both("title") || "Ata";
+    case "document_file":
+      return both("name") ?? "Documento";
     case "member":
       return both("name") ?? "Membro";
     case "invitation":

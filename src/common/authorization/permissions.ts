@@ -23,6 +23,8 @@ export const ROLE_PERMISSIONS = {
     "month:reopen",
     "payables:read",
     "payables:write",
+    "documents:read",
+    "documents:write",
     "audit:read",
     "tenant-settings:write",
     "data:export",
@@ -48,6 +50,7 @@ export const ROLE_PERMISSIONS = {
     "month:reopen",
     "payables:read",
     "payables:write",
+    "documents:read",
   ],
   SECRETARY: [
     "dashboard:read",
@@ -58,6 +61,8 @@ export const ROLE_PERMISSIONS = {
     "catalogs:read",
     "contributions:read",
     "contributions:write",
+    "documents:read",
+    "documents:write",
   ],
   FISCAL: [
     "dashboard:read",
@@ -67,6 +72,7 @@ export const ROLE_PERMISSIONS = {
     "expenses:read",
     "month:read",
     "payables:read",
+    "documents:read",
     "audit:read",
   ],
   PRESIDENT: [
@@ -80,6 +86,7 @@ export const ROLE_PERMISSIONS = {
     "month:read",
     "month:reopen",
     "payables:read",
+    "documents:read",
     "audit:read",
   ],
 } as const;
