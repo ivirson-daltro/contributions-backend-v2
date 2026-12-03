@@ -168,6 +168,18 @@ export function recordLabel(row: Pick<AuditRow, "entity" | "entity_id" | "before
       return both("title") || "Ata";
     case "document_file":
       return both("name") ?? "Documento";
+    case "ebd_period":
+      return both("name") ?? "Período da EBD";
+    case "ebd_class":
+      return both("name") ?? "Classe da EBD";
+    case "ebd_student":
+      return both("name") ?? "Aluno da EBD";
+    case "ebd_lesson":
+      return both("title") ?? both("lessonDate") ?? "Aula da EBD";
+    case "ebd_enrollment":
+      return "Matrícula na EBD";
+    case "ebd_student_note":
+      return "Anotação da EBD";
     case "member":
       return both("name") ?? "Membro";
     case "invitation":

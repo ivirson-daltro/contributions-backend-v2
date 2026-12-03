@@ -1,7 +1,7 @@
 import { createZodDto } from "nestjs-zod";
 import { z } from "zod";
 
-export const TEAM_ROLES = ["TENANT_ADMIN", "TREASURER", "SECRETARY", "FISCAL", "PRESIDENT"] as const;
+export const TEAM_ROLES = ["TENANT_ADMIN", "TREASURER", "SECRETARY", "FISCAL", "PRESIDENT", "EBD_SUPERINTENDENT", "EBD_TEACHER"] as const;
 
 const roles = z.array(z.enum(TEAM_ROLES)).min(1).max(TEAM_ROLES.length)
   .refine((items) => new Set(items).size === items.length, "Perfis repetidos.");

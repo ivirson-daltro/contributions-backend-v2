@@ -197,11 +197,15 @@ export class TeamService {
 
   updateRoles(tenantId: string, userId: string, membershipId: string, body: UpdateRolesDto) {
     return this.transactions.withTenantTx({ tenantId, userId }, async (trx) => {
-      const target = await this.editableUser(trx, tenantId, userId, membershipId);
+      // O administrador pode ajustar os próprios perfis; a regra do último administrador vale para todos
+      const target = await this.editableUser(trx, tenantId, userId, membershipId, { allowSelf: true });
       const next: string[] = [...new Set(body.roles)].sort();
       const removed = target.roles.filter((role) => !next.includes(role));
       const added = next.filter((role) => !target.roles.includes(role));
       if (!removed.length && !added.length) return target;
+      if (removed.includes("TENANT_ADMIN") && target.status === "ACTIVE") {
+        await this.assertAnotherActiveAdmin(trx, tenantId, membershipId, target.isSelf);
+      }
       // Inclusões antes das remoções: trocar um administrador por outro perfil nunca deixa a igreja sem TENANT_ADMIN por engano
       for (const role of added) {
         await sql`
@@ -294,17 +298,41 @@ export class TeamService {
     }
   }
 
-  private async editableUser(trx: Kysely<Database>, tenantId: string, userId: string, membershipId: string) {
+  private async editableUser(
+    trx: Kysely<Database>, tenantId: string, userId: string, membershipId: string, options: { allowSelf?: boolean } = {},
+  ) {
     const target = await this.user(trx, tenantId, userId, membershipId);
-    if (target.isSelf) {
+    if (target.isSelf && !options.allowSelf) {
       throw new ForbiddenException({
         code: "SELF_CHANGE_FORBIDDEN",
-        detail: "Você não pode alterar os próprios perfis ou a própria situação.",
+        detail: "Você não pode alterar a própria situação.",
       });
     }
     // Serializa alterações concorrentes sobre a mesma associação
     await sql`select 1 from tenant_memberships where id = ${membershipId}::uuid for update`.execute(trx);
     return target;
+  }
+
+  /** Mensagem clara antes do gatilho do banco (v2_guard_last_tenant_admin), que continua como garantia final */
+  private async assertAnotherActiveAdmin(trx: Kysely<Database>, tenantId: string, membershipId: string, self: boolean) {
+    // Mesma trava do gatilho: duas saídas simultâneas de administradores da igreja não passam juntas
+    await sql`select pg_advisory_xact_lock(hashtext('tenant-admins'), hashtext(${tenantId}::uuid::text))`.execute(trx);
+    const result = await sql<{ exists: boolean }>`
+      select exists (
+        select 1 from membership_roles mr
+          join tenant_memberships tm on tm.id = mr.membership_id
+         where mr.tenant_id = ${tenantId}::uuid and mr.role = 'TENANT_ADMIN'
+           and tm.status = 'ACTIVE' and mr.membership_id <> ${membershipId}::uuid
+      ) as exists
+    `.execute(trx);
+    if (!result.rows[0]?.exists) {
+      throw new ConflictException({
+        code: "LAST_TENANT_ADMIN",
+        detail: self
+          ? "Você é o único administrador ativo. Dê o perfil de administrador a outra pessoa antes de deixá-lo."
+          : "A igreja precisa manter ao menos um administrador ativo.",
+      });
+    }
   }
 
   private async editableInvitation(trx: Kysely<Database>, tenantId: string, id: string) {

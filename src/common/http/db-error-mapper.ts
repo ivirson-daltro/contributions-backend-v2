@@ -64,6 +64,11 @@ export function mapDatabaseError(
       if (match) {
         return { status: match[1], code: match[2], detail: message };
       }
+      // travas da EBD: "EBD_CODIGO: mensagem para a pessoa"
+      const ebd = /^(EBD_[A-Z_]+):\s*([\s\S]*)$/.exec(message);
+      if (ebd) {
+        return { status: ebd[1] === "EBD_PERIOD_CLOSED" ? 409 : 422, code: ebd[1], detail: ebd[2] };
+      }
     }
 
     if (code === "23505") {
@@ -94,6 +99,17 @@ export function mapDatabaseError(
           code: "ALREADY_PAID",
           detail: "Esta ocorrência já foi paga.",
         };
+      }
+      const ebdUnique: Record<string, [string, string]> = {
+        ebd_enrollments_active_uk: ["EBD_ALREADY_ENROLLED", "O aluno já está matriculado em uma classe neste período."],
+        ebd_lessons_day_uk: ["EBD_LESSON_DUPLICATE", "Esta classe já tem aula nesta data."],
+        ebd_periods_name_uk: ["DUPLICATE_NAME", "Já existe um período com este nome."],
+        ebd_classes_name_uk: ["DUPLICATE_NAME", "Já existe uma classe com este nome."],
+        ebd_students_member_uk: ["EBD_STUDENT_EXISTS", "Este membro já está cadastrado como aluno."],
+      };
+      if (ebdUnique[constraint]) {
+        const [ebdCode, detail] = ebdUnique[constraint];
+        return { status: 409, code: ebdCode, detail };
       }
       if (constraint === "invitations_one_pending") {
         return {

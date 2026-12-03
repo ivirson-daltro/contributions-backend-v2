@@ -268,8 +268,9 @@ export class PlatformService {
     };
   }
 
-  /** Origem do app para o link de definição de senha: só aceita as origens liberadas no CORS */
+  /** URL do app para o link de definição de senha: APP_URL; sem ela, só aceita as origens liberadas no CORS */
   private appOrigin(origin?: string): string {
+    if (environment.APP_URL) return environment.APP_URL.replace(/\/+$/, "");
     const allowed = environment.CORS_ORIGINS.split(",")
       .map((item) => item.trim().replace(/\/+$/, ""))
       .filter(Boolean);

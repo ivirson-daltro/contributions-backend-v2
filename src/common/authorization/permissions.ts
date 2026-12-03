@@ -28,6 +28,14 @@ export const ROLE_PERMISSIONS = {
     "audit:read",
     "tenant-settings:write",
     "data:export",
+    "ebd:read",
+    "ebd:manage",
+    "ebd:attendance",
+    "ebd:notes",
+    "ebd:notes-read-all",
+    "ebd:report",
+    "ebd:lookup-members",
+    "ebd:settings",
   ],
   TREASURER: [
     "dashboard:read",
@@ -63,6 +71,11 @@ export const ROLE_PERMISSIONS = {
     "contributions:write",
     "documents:read",
     "documents:write",
+    "ebd:read",
+    "ebd:manage",
+    "ebd:attendance",
+    "ebd:report",
+    "ebd:lookup-members",
   ],
   FISCAL: [
     "dashboard:read",
@@ -88,8 +101,27 @@ export const ROLE_PERMISSIONS = {
     "payables:read",
     "documents:read",
     "audit:read",
+    "ebd:read",
+    "ebd:notes-read-all",
+    "ebd:report",
   ],
+  /** EBD: vê e gerencia toda a escola (classes, períodos, alunos, chamadas, anotações) */
+  EBD_SUPERINTENDENT: [
+    "ebd:read",
+    "ebd:manage",
+    "ebd:attendance",
+    "ebd:notes",
+    "ebd:notes-read-all",
+    "ebd:report",
+    "ebd:lookup-members",
+    "ebd:settings",
+  ],
+  /** EBD: só as classes em que está atribuído (o recorte por classe é feito pela API) */
+  EBD_TEACHER: ["ebd:read", "ebd:attendance", "ebd:notes", "ebd:report"],
 } as const;
+
+/** Perfis que enxergam todas as classes da EBD; os demais (EBD_TEACHER) só as próprias */
+export const EBD_ALL_CLASSES_ROLES = ["TENANT_ADMIN", "SECRETARY", "PRESIDENT", "EBD_SUPERINTENDENT"] as const;
 
 export type TenantRole = keyof typeof ROLE_PERMISSIONS;
 export type Permission = (typeof ROLE_PERMISSIONS)[TenantRole][number];

@@ -13,6 +13,7 @@ const environmentSchema = z.object({
   SUPABASE_BUCKET: z.string().min(1).default("attachments"),
   APP_BASE_DOMAIN: z.string().min(1),
   CORS_ORIGINS: z.string().default("http://localhost:4200"),
+  APP_URL: z.string().url().optional(),
   WORKER: z.enum(["true", "false"]).default("false"),
 });
 
