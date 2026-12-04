@@ -140,7 +140,7 @@ export const attendanceSchema = z.object({
   }).strict()).max(300)
     .refine((items) => new Set(items.map((item) => item.studentId)).size === items.length, "Aluno repetido."),
   visitorsCount: z.number().int().min(0).max(999).optional(),
-  /** Finaliza a chamada: quem não foi marcado entra como presente */
+  /** Finaliza a chamada: quem não foi marcado entra como falta (ABSENT) */
   finalize: z.boolean().optional(),
 }).strict();
 export class AttendanceDto extends createZodDto(attendanceSchema) {}

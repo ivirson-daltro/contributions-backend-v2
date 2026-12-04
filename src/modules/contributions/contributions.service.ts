@@ -547,6 +547,8 @@ export class ContributionsService {
       const voided = await sql<{ id: string }>`
         update contributions
            set status = 'VOIDED',
+               voided_at = now(),
+               voided_by = ${userId}::uuid,
                void_reason = ${payload.voidReason},
                version = version + 1,
                updated_by = ${userId}::uuid,

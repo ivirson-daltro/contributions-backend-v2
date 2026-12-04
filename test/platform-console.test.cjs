@@ -82,6 +82,7 @@ async function setup() {
   await db.exec(platform);
   await db.exec(readFileSync(join(migrations, "20261202100000_platform_console.sql"), "utf8"));
   await db.exec(readFileSync(join(migrations, "20261203200000_tenant_cancel_request.sql"), "utf8"));
+  await db.exec(readFileSync(join(migrations, "20261204120000_platform_user_lookup.sql"), "utf8"));
   await db.exec(`
     insert into auth.users values ('${MARINA}', 'marina@exemplo.com'), ('${PAULO}', 'paulo@exemplo.com'),
       ('${LUIZA}', 'luiza@exemplo.com'), ('${NEW_USER}', 'helena@exemplo.com');
@@ -101,11 +102,10 @@ async function setup() {
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  const transactions = {
-    withUserTx: async (userId, callback) => db.transaction(async (tx) => {
-      await tx.query("select set_config('app.user_id', $1, true)", [userId]);
-      return callback({ getExecutor: () => executor(tx) });
-    }),
+  // Banco da plataforma (role ibg_platform na API): o serviço abre a transação e grava app.user_id
+  const platformDb = {
+    getExecutor: () => executor(db),
+    transaction: () => ({ execute: (callback) => db.transaction((tx) => callback({ getExecutor: () => executor(tx) })) }),
   };
   const database = { getExecutor: () => executor(db) };
   const supabase = {
@@ -126,7 +126,7 @@ async function setup() {
       },
     },
   };
-  const service = new PlatformService(database, transactions, supabase);
+  const service = new PlatformService(database, platformDb, supabase);
   return { db, service, supabase };
 }
 

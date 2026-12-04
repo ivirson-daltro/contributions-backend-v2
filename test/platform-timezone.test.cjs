@@ -21,6 +21,7 @@ test("nova igreja usa o fuso de São Paulo quando não informado", async () => {
     get(target, property) {
       if (property === "executeQuery") return async ({ sql, parameters }) => {
         if (sql.includes("v2_is_platform_admin")) return { rows: [{ exists: true }] };
+        if (sql.includes("set_config('app.user_id'")) return { rows: [] };
         if (sql.includes("v2_platform_create_tenant")) {
           timezone = parameters[3];
           return { rows: [{ tenant_id: "tenant-id" }] };
@@ -34,7 +35,8 @@ test("nova igreja usa o fuso de São Paulo quando não informado", async () => {
   });
   const queryable = { getExecutor: () => executor };
   const service = new PlatformService(queryable, {
-    withUserTx: async (_user, operation) => operation(queryable),
+    ...queryable,
+    transaction: () => ({ execute: async (operation) => operation(queryable) }),
   });
   const result = await service.createTenant({ userId: "user", aal: "aal2" }, {
     name: "Igreja", slug: "igreja", adminEmail: "admin@example.com",

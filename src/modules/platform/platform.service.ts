@@ -16,7 +16,7 @@ import { AuthenticatedUser } from "../../common/auth/authenticated-user";
 import {
   DATABASE,
   Database,
-  TenantTransactions,
+  PLATFORM_DATABASE,
 } from "../../common/database/database.module";
 import { environment } from "../../config/env";
 import { SUPABASE_ADMIN } from "../auth/auth.tokens";
@@ -93,14 +93,25 @@ export class PlatformService {
 
   constructor(
     @Inject(DATABASE) private readonly database: Kysely<Database>,
-    private readonly transactions: TenantTransactions,
+    @Inject(PLATFORM_DATABASE) private readonly platformDb: Kysely<Database>,
     @Optional() @Inject(SUPABASE_ADMIN) private readonly supabase?: SupabaseClient,
   ) {}
+
+  /**
+   * Transação no banco da plataforma (role ibg_platform), com o usuário em `app.user_id`
+   * para as funções v2_platform_* conferirem o ADMIN global e registrarem a auditoria.
+   */
+  private platformTx<T>(userId: string, operation: (trx: Kysely<Database>) => Promise<T>): Promise<T> {
+    return this.platformDb.transaction().execute(async (trx) => {
+      await sql`select set_config('app.user_id', ${userId}, true)`.execute(trx);
+      return operation(trx);
+    });
+  }
 
   async ensurePlatformAdmin(user: AuthenticatedUser): Promise<void> {
     const result = await sql<{ exists: boolean }>`
       select v2_is_platform_admin(${user.userId}::uuid) as exists
-    `.execute(this.database);
+    `.execute(this.platformDb);
 
     if (!result.rows[0]?.exists) {
       throw new ForbiddenException({ code: "FORBIDDEN" });
@@ -112,7 +123,7 @@ export class PlatformService {
 
   async listTenants(user: AuthenticatedUser) {
     await this.ensurePlatformAdmin(user);
-    const result = await this.transactions.withUserTx(user.userId, (trx) =>
+    const result = await this.platformTx(user.userId, (trx) =>
       sql<TenantListRow>`
         select * from v2_platform_list_tenants()
       `.execute(trx),
@@ -127,7 +138,7 @@ export class PlatformService {
   /** Detalhe de uma igreja: metadados, contadores, convite pendente e histórico na plataforma */
   async getTenant(user: AuthenticatedUser, tenantId: string) {
     await this.ensurePlatformAdmin(user);
-    return this.transactions.withUserTx(user.userId, async (trx) => {
+    return this.platformTx(user.userId, async (trx) => {
       const tenant = (await sql<TenantListRow>`
         select * from v2_platform_list_tenants() where id = ${tenantId}::uuid
       `.execute(trx)).rows[0];
@@ -149,7 +160,7 @@ export class PlatformService {
 
   async setTenantStatus(user: AuthenticatedUser, tenantId: string, body: SetTenantStatusDto) {
     await this.ensurePlatformAdmin(user);
-    await this.transactions.withUserTx(user.userId, (trx) =>
+    await this.platformTx(user.userId, (trx) =>
       sql`select v2_platform_set_tenant_status(${tenantId}::uuid, ${body.status}, ${body.reason})`.execute(trx));
     return this.getTenant(user, tenantId);
   }
@@ -158,14 +169,14 @@ export class PlatformService {
     await this.ensurePlatformAdmin(user);
     const tenant = await this.getTenant(user, tenantId);
     if (tenant.pendingInvitation?.id !== invitationId) throw new NotFoundException({ code: "NOT_FOUND" });
-    await this.transactions.withUserTx(user.userId, (trx) =>
+    await this.platformTx(user.userId, (trx) =>
       sql`select v2_platform_revoke_admin_invitation(${invitationId}::uuid)`.execute(trx));
     return this.getTenant(user, tenantId);
   }
 
   async listAdmins(user: AuthenticatedUser) {
     await this.ensurePlatformAdmin(user);
-    const result = await this.transactions.withUserTx(user.userId, (trx) =>
+    const result = await this.platformTx(user.userId, (trx) =>
       sql<AdminRow>`select * from v2_platform_list_admins()`.execute(trx));
     return {
       items: result.rows.map((row) => ({
@@ -187,10 +198,9 @@ export class PlatformService {
   async inviteAdmin(user: AuthenticatedUser, body: InviteGlobalAdminDto, origin?: string) {
     await this.ensurePlatformAdmin(user);
     if (!this.supabase) throw new InternalServerErrorException({ code: "INTERNAL" });
-    const existing = await sql<{ id: string }>`
-      select id from auth.users where lower(email) = ${body.email} limit 1
-    `.execute(this.database);
-    let userId = existing.rows[0]?.id;
+    const existing = await this.platformTx(user.userId, (trx) =>
+      sql<{ id: string | null }>`select v2_platform_user_id_by_email(${body.email}) as id`.execute(trx));
+    let userId = existing.rows[0]?.id ?? undefined;
     const created = !userId;
     if (!userId) {
       const { data, error } = await this.supabase.auth.admin.createUser({
@@ -206,7 +216,7 @@ export class PlatformService {
     }
 
     try {
-      await this.transactions.withUserTx(user.userId, (trx) =>
+      await this.platformTx(user.userId, (trx) =>
         sql`select v2_platform_add_admin(${userId}::uuid, ${body.name})`.execute(trx));
     } catch (error) {
       if (created) await this.supabase.auth.admin.deleteUser(userId).catch(() => undefined);
@@ -229,7 +239,7 @@ export class PlatformService {
     if (targetUserId === user.userId) {
       throw new ConflictException({ code: "PLATFORM_SELF_CHANGE", detail: "Você não pode alterar o próprio acesso." });
     }
-    await this.transactions.withUserTx(user.userId, (trx) => {
+    await this.platformTx(user.userId, (trx) => {
       if (body.action === "REMOVE") {
         return sql`select v2_platform_remove_admin(${targetUserId}::uuid, ${body.reason})`.execute(trx);
       }
@@ -243,7 +253,7 @@ export class PlatformService {
     await this.ensurePlatformAdmin(user);
     const limit = query.limit ?? 50;
     const [beforeAt, beforeId] = query.cursor ? query.cursor.split("|") : [null, null];
-    const result = await this.transactions.withUserTx(user.userId, (trx) =>
+    const result = await this.platformTx(user.userId, (trx) =>
       sql<AuditRow>`
         select * from v2_platform_audit(
           ${query.from ?? null}::date, ${query.to ?? null}::date, ${query.actor ?? null}::uuid,
@@ -329,7 +339,7 @@ export class PlatformService {
     const token = this.makeInviteToken();
     const tokenHash = createHash("sha256").update(token).digest("hex");
 
-    const tenant = await this.transactions.withUserTx(
+    const tenant = await this.platformTx(
       user.userId,
       async (trx) => {
         const result = await sql<{ tenant_id: string }>`
@@ -388,7 +398,7 @@ export class PlatformService {
     const token = this.makeInviteToken();
     const tokenHash = createHash("sha256").update(token).digest("hex");
 
-    const invitationId = await this.transactions.withUserTx(
+    const invitationId = await this.platformTx(
       user.userId,
       async (trx) => {
         const result = await sql<{ invitation_id: string }>`

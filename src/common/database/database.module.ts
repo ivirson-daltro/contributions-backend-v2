@@ -8,6 +8,8 @@ export interface Database {
 }
 
 export const DATABASE = Symbol("DATABASE");
+/** Conexão do console da plataforma: role ibg_platform, que só executa as funções v2_platform_* (§4.3) */
+export const PLATFORM_DATABASE = Symbol("PLATFORM_DATABASE");
 
 export interface TenantTransactionContext {
   tenantId: string;
@@ -60,8 +62,21 @@ export class TenantTransactions {
           }),
         }),
     },
+    {
+      provide: PLATFORM_DATABASE,
+      useFactory: () =>
+        new Kysely<Database>({
+          dialect: new PostgresDialect({
+            pool: new Pool({
+              connectionString: environment.SUPABASE_PLATFORM_DB_URL ?? environment.SUPABASE_DB_URL,
+              max: 3,
+              idleTimeoutMillis: 30_000,
+            }),
+          }),
+        }),
+    },
     TenantTransactions,
   ],
-  exports: [DATABASE, TenantTransactions],
+  exports: [DATABASE, PLATFORM_DATABASE, TenantTransactions],
 })
 export class DatabaseModule {}
