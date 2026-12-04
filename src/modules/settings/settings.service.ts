@@ -1,10 +1,26 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Kysely, sql } from "kysely";
 import { AuditService } from "../../common/audit/audit.service";
 import { Database, TenantTransactions } from "../../common/database/database.module";
-import { TenantSettingsDto, TenantUpdateDto } from "../tenant/tenant.dto";
+import { CancelRequestDto, TenantSettingsDto, TenantUpdateDto } from "../tenant/tenant.dto";
+import {
+  ACCESS_MODULE_KEYS, AccessLevel, AccessModuleKey, CONFIGURABLE_ROLES, RoleAccessOverrides,
+  defaultLevel, effectiveLevel, moduleHasWrite, overridesFromRows,
+} from "../../common/authorization/role-access";
+import { RoleAccessDto } from "./role-access.dto";
 
-export interface TenantInfo { name: string; document: string | null; timezone: string }
+type AccessMatrix = Record<string, Record<AccessModuleKey, AccessLevel>>;
+export interface RoleAccessView {
+  roles: string[];
+  modules: { key: AccessModuleKey; hasWrite: boolean }[];
+  /** Nível em vigor nesta igreja */
+  access: AccessMatrix;
+  /** Padrão do sistema, para mostrar o que foi alterado e restaurar */
+  defaults: AccessMatrix;
+}
+
+export interface CancelRequest { requestedAt: string; reason: string; requestedBy: string | null }
+export interface TenantInfo { name: string; document: string | null; timezone: string; cancelRequest: CancelRequest | null }
 export interface Preferences {
   weekStartsOn: number;
   allowFutureDates: boolean;
@@ -40,6 +56,99 @@ export class SettingsService {
     });
   }
 
+  /** Registra o pedido de cancelamento no cadastro da igreja; a plataforma o vê na grade de igrejas. */
+  requestCancellation(tenantId: string, userId: string, body: CancelRequestDto) {
+    return this.transactions.withTenantTx({ tenantId, userId }, async (trx) => {
+      const before = await this.findTenant(trx, tenantId, true);
+      if (before.cancelRequest) {
+        throw new ConflictException({ code: "CANCEL_ALREADY_REQUESTED", detail: "Já existe um pedido de cancelamento registrado." });
+      }
+      await sql`
+        update tenants set cancel_requested_at = now(), cancel_request_reason = ${body.reason},
+          cancel_requested_by = ${userId}::uuid
+         where id = ${tenantId}::uuid
+      `.execute(trx);
+      const after = await this.findTenant(trx, tenantId);
+      await this.audit.record(trx, {
+        action: "TENANT_CANCEL_REQUESTED", entity: "tenant", entityId: tenantId,
+        before: { cancelRequest: null }, after: { cancelRequest: after.cancelRequest },
+      });
+      return after;
+    });
+  }
+
+  /** Retira o pedido de cancelamento enquanto a plataforma não o processou. */
+  withdrawCancellation(tenantId: string, userId: string) {
+    return this.transactions.withTenantTx({ tenantId, userId }, async (trx) => {
+      const before = await this.findTenant(trx, tenantId, true);
+      if (!before.cancelRequest) {
+        throw new ConflictException({ code: "CANCEL_NOT_REQUESTED", detail: "Não há pedido de cancelamento registrado." });
+      }
+      await sql`
+        update tenants set cancel_requested_at = null, cancel_request_reason = null, cancel_requested_by = null
+         where id = ${tenantId}::uuid
+      `.execute(trx);
+      const after = await this.findTenant(trx, tenantId);
+      await this.audit.record(trx, {
+        action: "TENANT_CANCEL_REQUEST_WITHDRAWN", entity: "tenant", entityId: tenantId,
+        before: { cancelRequest: before.cancelRequest }, after: { cancelRequest: null },
+      });
+      return after;
+    });
+  }
+
+  getRoleAccess(tenantId: string, userId: string): Promise<RoleAccessView> {
+    return this.transactions.withTenantTx({ tenantId, userId }, async (trx) => this.roleAccessView(await this.findRoleAccess(trx, tenantId)));
+  }
+
+  /** Grava só o que difere do padrão; o restante volta ao padrão. Vale na próxima requisição de cada usuário. */
+  updateRoleAccess(tenantId: string, userId: string, body: RoleAccessDto): Promise<RoleAccessView> {
+    return this.transactions.withTenantTx({ tenantId, userId }, async (trx) => {
+      // serializa gravações concorrentes da mesma igreja
+      await sql`select 1 from tenant_settings where tenant_id = ${tenantId}::uuid for update`.execute(trx);
+      const before = this.roleAccessView(await this.findRoleAccess(trx, tenantId)).access;
+      const rows: { role: string; module: AccessModuleKey; level: AccessLevel }[] = [];
+      for (const role of CONFIGURABLE_ROLES) {
+        for (const key of ACCESS_MODULE_KEYS) {
+          const chosen = body.access[role]?.[key];
+          if (chosen && chosen !== defaultLevel(role, key)) rows.push({ role, module: key, level: chosen });
+        }
+      }
+      await sql`delete from tenant_role_access where tenant_id = ${tenantId}::uuid`.execute(trx);
+      for (const row of rows) {
+        await sql`
+          insert into tenant_role_access (tenant_id, role, module, level, updated_by)
+          values (${tenantId}::uuid, ${row.role}, ${row.module}, ${row.level}, ${userId}::uuid)
+        `.execute(trx);
+      }
+      const view = this.roleAccessView(await this.findRoleAccess(trx, tenantId));
+      await this.audit.record(trx, {
+        action: "TENANT_ROLE_ACCESS_UPDATED", entity: "tenant_settings", entityId: tenantId,
+        before: { access: before }, after: { access: view.access },
+      });
+      return view;
+    });
+  }
+
+  private async findRoleAccess(trx: Kysely<Database>, tenantId: string): Promise<RoleAccessOverrides> {
+    const result = await sql<{ role: string; module: string; level: string }>`
+      select role, module, level from tenant_role_access where tenant_id = ${tenantId}::uuid
+    `.execute(trx);
+    return overridesFromRows(result.rows);
+  }
+
+  private roleAccessView(overrides: RoleAccessOverrides): RoleAccessView {
+    const matrix = (pick: (role: string, key: AccessModuleKey) => AccessLevel): AccessMatrix =>
+      Object.fromEntries(CONFIGURABLE_ROLES.map((role) => [role,
+        Object.fromEntries(ACCESS_MODULE_KEYS.map((key) => [key, pick(role, key)])) as Record<AccessModuleKey, AccessLevel>]));
+    return {
+      roles: [...CONFIGURABLE_ROLES],
+      modules: ACCESS_MODULE_KEYS.map((key) => ({ key, hasWrite: moduleHasWrite(key) })),
+      access: matrix((role, key) => effectiveLevel(role, key, overrides)),
+      defaults: matrix((role, key) => defaultLevel(role, key)),
+    };
+  }
+
   getPreferences(tenantId: string, userId: string) {
     return this.transactions.withTenantTx({ tenantId, userId }, (trx) => this.findPreferences(trx, tenantId));
   }
@@ -67,11 +176,26 @@ export class SettingsService {
   }
 
   private async findTenant(trx: Kysely<Database>, tenantId: string, lock = false): Promise<TenantInfo> {
-    const result = await sql<TenantInfo>`
-      select name, document, timezone from tenants where id = ${tenantId}::uuid ${lock ? sql`for update` : sql``}
+    const result = await sql<{
+      name: string; document: string | null; timezone: string;
+      cancel_requested_at: Date | string | null; cancel_request_reason: string | null; cancel_requested_by_name: string | null;
+    }>`
+      select t.name, t.document, t.timezone, t.cancel_requested_at, t.cancel_request_reason,
+             (select coalesce(up.display_name, '') from user_profiles up where up.user_id = t.cancel_requested_by) as cancel_requested_by_name
+        from tenants t where t.id = ${tenantId}::uuid ${lock ? sql`for update of t` : sql``}
     `.execute(trx);
-    if (!result.rows[0]) throw new NotFoundException({ code: "NOT_FOUND" });
-    return result.rows[0];
+    const row = result.rows[0];
+    if (!row) throw new NotFoundException({ code: "NOT_FOUND" });
+    return {
+      name: row.name, document: row.document, timezone: row.timezone,
+      cancelRequest: row.cancel_requested_at && row.cancel_request_reason
+        ? {
+            requestedAt: new Date(row.cancel_requested_at).toISOString(),
+            reason: row.cancel_request_reason,
+            requestedBy: row.cancel_requested_by_name || null,
+          }
+        : null,
+    };
   }
 
   private async findPreferences(trx: Kysely<Database>, tenantId: string, lock = false): Promise<Preferences> {

@@ -15,6 +15,8 @@ require("reflect-metadata");
 const { CatalogsService } = require("../dist/modules/settings/catalogs.service");
 const { LogoService } = require("../dist/modules/settings/logo.service");
 const { SettingsController } = require("../dist/modules/settings/settings.controller");
+const { SettingsService } = require("../dist/modules/settings/settings.service");
+const { cancelRequestSchema } = require("../dist/modules/tenant/tenant.dto");
 const { CatalogsController } = require("../dist/modules/settings/catalogs.controller");
 const { REQUIRED_PERMISSIONS_KEY } = require("../dist/common/authorization/require-permissions.decorator");
 
@@ -172,13 +174,52 @@ test("catálogo em uso exige confirmação para reclassificação e não pode se
 });
 
 test("escritas de configurações exigem permissões correspondentes", () => {
-  for (const method of ["updateTenant", "updatePreferences", "uploadLogo"]) {
+  for (const method of ["updateTenant", "updatePreferences", "uploadLogo", "requestCancellation", "withdrawCancellation"]) {
     assert.deepEqual(Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, SettingsController.prototype[method]), ["tenant-settings:write"]);
   }
   for (const method of ["create", "update", "delete"]) {
     assert.deepEqual(Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, CatalogsController.prototype[method]), ["catalogs:write"]);
   }
   assert.deepEqual(Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, CatalogsController.prototype.updateFees), ["tenant-settings:write"]);
+});
+
+test("pedido de cancelamento fica registrado na igreja, auditado e sem duplicar", async () => {
+  assert.equal(cancelRequestSchema.safeParse({ reason: " abc " }).success, false);
+  assert.equal(cancelRequestSchema.safeParse({ reason: "Vamos encerrar as atividades" }).success, true);
+  let state = null;
+  const updates = [];
+  const audits = [];
+  const contexts = [];
+  const service = new SettingsService(transactions(async ({ sql, parameters }) => {
+    if (sql.includes("from tenants t")) {
+      return { rows: [{ name: "Igreja", document: null, timezone: "America/Sao_Paulo",
+        cancel_requested_at: state?.at ?? null, cancel_request_reason: state?.reason ?? null,
+        cancel_requested_by_name: state ? "Ana" : null }] };
+    }
+    if (sql.includes("update tenants set cancel_requested_at = now()")) {
+      updates.push(parameters);
+      state = { at: new Date("2026-12-03T15:00:00Z"), reason: parameters[0] };
+      return { rows: [] };
+    }
+    if (sql.includes("update tenants set cancel_requested_at = null")) {
+      state = null;
+      return { rows: [] };
+    }
+    throw new Error(`Consulta inesperada: ${sql}`);
+  }, contexts), { record: async (_trx, entry) => { audits.push(entry); } });
+
+  const requested = await service.requestCancellation("tenant-a", "user", { reason: "Vamos encerrar as atividades" });
+  assert.deepEqual(requested.cancelRequest, { requestedAt: "2026-12-03T15:00:00.000Z", reason: "Vamos encerrar as atividades", requestedBy: "Ana" });
+  assert.deepEqual(updates[0], ["Vamos encerrar as atividades", "user", "tenant-a"]);
+  assert.equal(audits[0].action, "TENANT_CANCEL_REQUESTED");
+  await assert.rejects(service.requestCancellation("tenant-a", "user", { reason: "Outro motivo qualquer" }), code("CANCEL_ALREADY_REQUESTED"));
+  assert.equal(updates.length, 1);
+
+  const withdrawn = await service.withdrawCancellation("tenant-a", "user");
+  assert.equal(withdrawn.cancelRequest, null);
+  assert.equal(audits[1].action, "TENANT_CANCEL_REQUEST_WITHDRAWN");
+  await assert.rejects(service.withdrawCancellation("tenant-a", "user"), code("CANCEL_NOT_REQUESTED"));
+  assert.ok(contexts.every((context) => context.tenantId === "tenant-a" && context.userId === "user"));
 });
 
 test("substituição de taxas permite trocar nomes sem conflito transitório", async () => {

@@ -375,7 +375,7 @@ export class PayablesService {
     const result = await sql<PayableRow>`select id, type, active, version from payables where tenant_id = ${tenantId}::uuid and id = ${id}::uuid for update`.execute(trx);
     const row = result.rows[0];
     if (!row) throw new NotFoundException({ code: "PAYABLE_NOT_FOUND" });
-    if (row.version !== version) throw new ConflictException({ code: "VERSION_MISMATCH" });
+    if (row.version !== version) throw new ConflictException({ code: "STALE_VERSION" });
     return row;
   }
 

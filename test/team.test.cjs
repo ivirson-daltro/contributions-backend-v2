@@ -173,8 +173,8 @@ test("ciclo real: lista, convites, perfis, situação, vínculo e proteção do 
   await service.revokeInvitation(TENANT, ANA, created.invitation.id);
   await assert.rejects(service.resendInvitation(TENANT, ANA, created.invitation.id), code("INVITATION_NOT_FOUND"));
 
-  // Perfis: ninguém altera a si mesmo; motivo vai para a auditoria
-  await assert.rejects(service.updateRoles(TENANT, ANA, M_ANA, { roles: ["FISCAL"], reason: "Tentativa própria" }), code("SELF_CHANGE_FORBIDDEN"));
+  // Perfis: o administrador pode alterar os próprios perfis, mas não deixar a igreja sem administrador (D10)
+  await assert.rejects(service.updateRoles(TENANT, ANA, M_ANA, { roles: ["FISCAL"], reason: "Tentativa própria" }), code("LAST_TENANT_ADMIN"));
   const promoted = await service.updateRoles(TENANT, ANA, M_RICARDO, {
     roles: ["TENANT_ADMIN", "TREASURER", "FISCAL"], reason: "Ricardo passa a apoiar a administração",
   });

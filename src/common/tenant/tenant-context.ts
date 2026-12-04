@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { Permission, permissionsForRoles } from "../authorization/permissions";
+import { Permission } from "../authorization/permissions";
+import { RoleAccessOverrides, resolvePermissions, seesAllEbdClasses } from "../authorization/role-access";
 
 export interface TenantRequestContext {
   requestId: string;
@@ -9,6 +10,8 @@ export interface TenantRequestContext {
   membershipId?: string;
   roles: string[];
   permissions: Permission[];
+  /** Vê todas as classes da EBD (perfil que não é só professor, com acesso à EBD nesta igreja) */
+  ebdAllClasses?: boolean;
   tenantStatus?: string;
   timezone?: string;
   requireMfaRoles: string[];
@@ -30,14 +33,18 @@ export class TenantContext {
   }
 
   setTenant(
-    context: Omit<TenantRequestContext, "requestId" | "permissions"> & {
+    context: Omit<TenantRequestContext, "requestId" | "permissions" | "ebdAllClasses"> & {
       requestId?: string;
+      /** Ajustes de acesso por perfil desta igreja */
+      roleAccess?: RoleAccessOverrides;
     },
   ): void {
     const current = this.storage.getStore();
     if (!current) return;
-    Object.assign(current, context, {
-      permissions: permissionsForRoles(context.roles),
+    const { roleAccess, ...rest } = context;
+    Object.assign(current, rest, {
+      permissions: resolvePermissions(context.roles, roleAccess),
+      ebdAllClasses: seesAllEbdClasses(context.roles, roleAccess),
     });
   }
 }

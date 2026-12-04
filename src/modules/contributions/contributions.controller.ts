@@ -23,6 +23,7 @@ import {
   ContributionQueryDto,
   ContributionReportQueryDto,
   CreateContributionDto,
+  CreateContributionQueryDto,
   UpdateContributionDto,
   DeleteContributionDto,
   MemberLookupQueryDto,
@@ -112,6 +113,7 @@ export class ContributionsController {
     description: "Envie Idempotency-Key para permitir repetição segura. Anexos ainda não são suportados.",
   })
   @ApiHeader({ name: "Idempotency-Key", required: true })
+  @ApiQuery({ name: "force", required: false, enum: ["true", "false"], description: "Registra mesmo havendo contribuição ativa com o mesmo valor, tipo, membro e data (após confirmação)." })
   @ApiBody({
     schema: {
       type: "object",
@@ -144,8 +146,9 @@ export class ContributionsController {
     @CurrentTenant() tenant: TenantRequestContext,
     @Headers("idempotency-key") key: string | undefined,
     @Body() payload: CreateContributionDto,
+    @Query() query: CreateContributionQueryDto,
   ) {
-    return this.service.create(tenant.tenantId!, user.userId, key, payload);
+    return this.service.create(tenant.tenantId!, user.userId, key, payload, query.force === "true");
   }
 
   @Put("contributions/:id")
@@ -202,10 +205,10 @@ export class ContributionsController {
   @ApiBody({
     schema: {
       type: "object",
-      required: ["version"],
+      required: ["voidReason", "version"],
       additionalProperties: false,
       properties: {
-        voidReason: { type: "string", maxLength: 2000, nullable: true, description: "Motivo da anulação (opcional)." },
+        voidReason: { type: "string", minLength: 5, maxLength: 2000, description: "Motivo do cancelamento (obrigatório)." },
         version: { type: "number", example: 1, description: "Versão atual da contribuição." },
       },
     },

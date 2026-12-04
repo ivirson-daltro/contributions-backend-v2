@@ -81,6 +81,7 @@ async function setup() {
     .replace(/^do \$\$[\s\S]*?end \$\$;/m, "");
   await db.exec(platform);
   await db.exec(readFileSync(join(migrations, "20261202100000_platform_console.sql"), "utf8"));
+  await db.exec(readFileSync(join(migrations, "20261203200000_tenant_cancel_request.sql"), "utf8"));
   await db.exec(`
     insert into auth.users values ('${MARINA}', 'marina@exemplo.com'), ('${PAULO}', 'paulo@exemplo.com'),
       ('${LUIZA}', 'luiza@exemplo.com'), ('${NEW_USER}', 'helena@exemplo.com');
@@ -130,6 +131,26 @@ async function setup() {
 }
 
 const marina = { userId: MARINA, aal: "aal2" };
+
+test("pedido de cancelamento registrado pela igreja aparece na grade e no detalhe da plataforma", async () => {
+  const { db, service } = await setup();
+  let list = await service.listTenants(marina);
+  assert.equal(list.items[0].cancelRequest, null);
+
+  await db.query(
+    "update tenants set cancel_requested_at = $2, cancel_request_reason = $3, cancel_requested_by = $4 where id = $1",
+    [TENANT, "2026-12-03T15:00:00Z", "Igreja vai se unir a outra congregação", PAULO],
+  );
+  list = await service.listTenants(marina);
+  assert.equal(list.items[0].cancelRequest.reason, "Igreja vai se unir a outra congregação");
+  assert.equal(list.items[0].cancelRequest.requestedBy, "Paulo Mendes");
+  assert.equal(new Date(list.items[0].cancelRequest.requestedAt).toISOString(), "2026-12-03T15:00:00.000Z");
+  const detail = await service.getTenant(marina, TENANT);
+  assert.equal(detail.cancelRequest.reason, "Igreja vai se unir a outra congregação");
+
+  await assert.rejects(db.query("update tenants set cancel_request_reason = $2 where id = $1", [TENANT, "abc"]));
+  await assert.rejects(db.query("update tenants set cancel_requested_at = null where id = $1", [TENANT]));
+});
 
 test("detalhe da igreja, status com motivo, convite pendente e histórico", async () => {
   const { db, service } = await setup();

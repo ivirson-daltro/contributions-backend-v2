@@ -15,7 +15,7 @@ Object.assign(process.env, {
 require("reflect-metadata");
 const { ContributionsService } = require("../dist/modules/contributions/contributions.service");
 const { ContributionsReportService, reportDocument } = require("../dist/modules/contributions/contributions-report.service");
-const { createContributionSchema, contributionQuerySchema, contributionReportQuerySchema, memberLookupQuerySchema } = require("../dist/modules/contributions/contributions.dto");
+const { createContributionSchema, deleteContributionSchema, contributionQuerySchema, contributionReportQuerySchema, memberLookupQuerySchema } = require("../dist/modules/contributions/contributions.dto");
 
 function executorWith(run) {
   const db = new Kysely({ dialect: new PostgresDialect({ pool: {} }) });
@@ -212,6 +212,46 @@ test("cadastro exige membro e impede lançamentos futuros ou em mês fechado", a
   }
 });
 
+test("cancelamento exige motivo com pelo menos 5 caracteres", () => {
+  assert.equal(deleteContributionSchema.safeParse({ version: 1 }).success, false);
+  assert.equal(deleteContributionSchema.safeParse({ version: 1, voidReason: "   abc  " }).success, false);
+  assert.equal(deleteContributionSchema.safeParse({ version: 1, voidReason: "Lançada em duplicidade" }).success, true);
+});
+
+test("cadastro avisa sobre contribuição igual e só registra com confirmação", async () => {
+  const run = (duplicateQueries) => async ({ sql, parameters }) => {
+    if (sql.includes("insert into idempotency_keys")) return { rows: [{ key: "key" }] };
+    if (sql.includes("from contribution_types")) return { rows: [{ id: uuid(1), description: "Dízimo", category: "TITHE", requires_member: false }] };
+    if (sql.includes("from payment_methods")) return { rows: [{ id: uuid(2), description: "Pix", kind: "PIX" }] };
+    if (sql.includes("from members")) return { rows: [{ id: uuid(3), name: "Ana" }] };
+    if (sql.includes("from tenants")) return { rows: [{ allow_future_dates: false, today: "2026-11-20" }] };
+    if (sql.includes("v2_is_month_closed")) return { rows: [{ closed: false }] };
+    if (sql.includes("from contributions")) {
+      duplicateQueries.push(parameters);
+      assert.match(sql, /status = .ACTIVE./);
+      return { rows: [{ id: uuid(5), amount: "850.00", occurredOn: "2026-11-12", observation: null }] };
+    }
+    if (sql.includes("insert into contributions")) return { rows: [{ id: uuid(4), amount: "850.00", version: 1 }] };
+    if (sql.includes("update idempotency_keys")) return { rows: [] };
+    throw new Error(`Consulta inesperada: ${sql}`);
+  };
+  const queries = [];
+  await assert.rejects(serviceWith(run(queries)).create("tenant", "user", "key", payload), (error) => {
+    const body = error.getResponse();
+    return error.getStatus() === 409 && body.code === "POSSIBLE_DUPLICATE" && body.errors[0].id === uuid(5);
+  });
+  assert.deepEqual(queries[0], ["tenant", uuid(3), uuid(1), "2026-11-12", "850.00"]);
+
+  const forced = [];
+  const created = await serviceWith(run(forced)).create("tenant", "user", "key", payload, true);
+  assert.equal(created.id, uuid(4));
+  assert.equal(forced.length, 0);
+
+  const anonymous = [];
+  await serviceWith(run(anonymous)).create("tenant", "user", "key", { ...payload, memberId: null });
+  assert.equal(anonymous.length, 0, "sem membro não há como comparar a pessoa");
+});
+
 test("repetição da chave devolve resposta anterior e rejeita outro corpo", async () => {
   let stored;
   let writes = 0;
@@ -229,6 +269,7 @@ test("repetição da chave devolve resposta anterior e rejeita outro corpo", asy
     if (sql.includes("from members")) return { rows: [{ id: uuid(3), name: "Ana" }] };
     if (sql.includes("from tenants")) return { rows: [{ allow_future_dates: false, today: "2026-11-20" }] };
     if (sql.includes("v2_is_month_closed")) return { rows: [{ closed: false }] };
+    if (sql.includes("from contributions")) return { rows: [] };
     if (sql.includes("insert into contributions")) {
       writes++;
       return { rows: [{ id: uuid(4), amount: "850.00", version: 1 }] };

@@ -82,6 +82,9 @@ export interface TenantListRow {
   pending_invitation_id?: string | null;
   pending_invitation_email?: string | null;
   pending_invitation_name?: string | null;
+  cancel_requested_at?: Date | null;
+  cancel_request_reason?: string | null;
+  cancel_requested_by_name?: string | null;
 }
 
 @Injectable()
@@ -301,6 +304,13 @@ export class PlatformService {
             email: tenant.pending_invitation_email ?? null,
             name: tenant.pending_invitation_name ?? null,
             expiresAt: tenant.pending_admin_invitation_expires_at,
+          }
+        : null,
+      cancelRequest: tenant.cancel_requested_at
+        ? {
+            requestedAt: tenant.cancel_requested_at,
+            reason: tenant.cancel_request_reason ?? "",
+            requestedBy: tenant.cancel_requested_by_name ?? null,
           }
         : null,
     };

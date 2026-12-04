@@ -15,6 +15,7 @@ import { sql } from "kysely";
 import { AuthenticatedRequest } from "../auth/authenticated-user";
 import { IS_PUBLIC_KEY } from "../auth/public.decorator";
 import { TenantTransactions } from "../database/database.module";
+import { overridesFromRows } from "../authorization/role-access";
 import { TenantContext } from "./tenant-context";
 import { TENANT_OPTIONAL_KEY } from "./tenant-optional.decorator";
 
@@ -118,7 +119,11 @@ export class TenantGuard implements CanActivate {
           select require_mfa_roles from tenant_settings
            where tenant_id = ${tenantId}::uuid
         `.execute(transaction);
-        return result.rows[0];
+        const access = await sql<{ role: string; module: string; level: string }>`
+          select role, module, level from tenant_role_access
+           where tenant_id = ${tenantId}::uuid
+        `.execute(transaction);
+        return result.rows[0] ? { ...result.rows[0], roleAccess: overridesFromRows(access.rows) } : undefined;
       },
     );
     if (!settings) throw new ServiceUnavailableException({ code: "INTERNAL" });
@@ -132,6 +137,7 @@ export class TenantGuard implements CanActivate {
       tenantStatus: membership.tenant_status,
       timezone: membership.timezone,
       requireMfaRoles: settings.require_mfa_roles,
+      roleAccess: settings.roleAccess,
     });
     request.requestId = this.tenantContext.current()?.requestId;
     request.tenantContext = this.tenantContext.current();

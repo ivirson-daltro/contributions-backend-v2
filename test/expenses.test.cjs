@@ -218,7 +218,7 @@ test("edição e cancelamento recusam despesas de contas a pagar, canceladas e v
   for (const [overrides, code] of [
     [{ origin: "PAYABLE" }, "EXPENSE_FROM_PAYABLE"],
     [{ status: "VOIDED" }, "EXPENSE_VOIDED"],
-    [{ version: 2 }, "VERSION_MISMATCH"],
+    [{ version: 2 }, "STALE_VERSION"],
   ]) {
     const service = expenseService(async ({ sql }) => {
       if (sql.includes("from expenses where")) return { rows: [{ ...detail, occurred_on: detail.occurredOn, category_id: uuid(1), ...overrides }] };

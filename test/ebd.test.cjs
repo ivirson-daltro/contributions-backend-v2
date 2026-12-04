@@ -103,10 +103,11 @@ async function heldLesson(service, actor, classId, periodId, offset, items, fina
 test("permissões: matriz da EBD por perfil e por rota", () => {
   const perms = (role) => permissionsForRoles([role]).filter((permission) => permission.startsWith("ebd:"));
   assert.deepEqual(perms("EBD_TEACHER"), ["ebd:attendance", "ebd:notes", "ebd:read", "ebd:report"]);
-  assert.equal(perms("EBD_SUPERINTENDENT").length, 8);
-  assert.equal(perms("TENANT_ADMIN").length, 8);
+  assert.equal(perms("EBD_SUPERINTENDENT").length, 9);
+  assert.equal(perms("TENANT_ADMIN").length, 9);
   assert.ok(!permissionsForRoles(["SECRETARY"]).includes("ebd:settings"));
-  assert.deepEqual(perms("SECRETARY"), ["ebd:attendance", "ebd:lookup-members", "ebd:manage", "ebd:read", "ebd:report"]);
+  // Secretário: EBD só para consulta (decisão de 03/12/2026)
+  assert.deepEqual(perms("SECRETARY"), ["ebd:read", "ebd:report"]);
   assert.deepEqual(perms("PRESIDENT"), ["ebd:notes-read-all", "ebd:read", "ebd:report"]);
   assert.deepEqual(perms("TREASURER"), []);
   assert.deepEqual(perms("FISCAL"), []);

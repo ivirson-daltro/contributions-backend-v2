@@ -23,7 +23,7 @@ export class EbdController {
   private context(user: AuthenticatedUser, tenant: TenantRequestContext): EbdContext {
     return {
       tenantId: tenant.tenantId!, userId: user.userId, membershipId: tenant.membershipId!,
-      roles: tenant.roles, permissions: tenant.permissions,
+      roles: tenant.roles, permissions: tenant.permissions, allClasses: tenant.ebdAllClasses,
     };
   }
 

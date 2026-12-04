@@ -214,7 +214,7 @@ export class ExpensesService {
          where tenant_id = ${tenantId}::uuid and id = ${id}::uuid and version = ${payload.version}
         returning id
       `.execute(trx);
-      if (!updated.rows[0]) throw new ConflictException({ code: "VERSION_MISMATCH" });
+      if (!updated.rows[0]) throw new ConflictException({ code: "STALE_VERSION" });
       await this.attachments.confirmExpenseAttachments(trx, tenantId, userId, id, payload.attachmentIds ?? []);
       const after = await this.findDetail(trx, tenantId, id);
       await this.audit.record(trx, { action: "EXPENSE_UPDATED", entity: "expense", entityId: id, before, after });
@@ -232,7 +232,7 @@ export class ExpensesService {
          where tenant_id = ${tenantId}::uuid and id = ${id}::uuid and version = ${payload.version}
         returning id
       `.execute(trx);
-      if (!voided.rows[0]) throw new ConflictException({ code: "VERSION_MISMATCH" });
+      if (!voided.rows[0]) throw new ConflictException({ code: "STALE_VERSION" });
       const after = await this.findDetail(trx, tenantId, id);
       await this.audit.record(trx, { action: "EXPENSE_VOIDED", entity: "expense", entityId: id, before, after, reason: payload.reason });
       return after;
@@ -249,7 +249,7 @@ export class ExpensesService {
     if (!row) throw new NotFoundException({ code: "EXPENSE_NOT_FOUND" });
     if (row.origin === "PAYABLE") throw new ConflictException({ code: "EXPENSE_FROM_PAYABLE" });
     if (row.status !== "ACTIVE") throw new ConflictException({ code: "EXPENSE_VOIDED" });
-    if (row.version !== version) throw new ConflictException({ code: "VERSION_MISMATCH" });
+    if (row.version !== version) throw new ConflictException({ code: "STALE_VERSION" });
     return row;
   }
 

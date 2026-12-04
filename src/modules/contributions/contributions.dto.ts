@@ -71,9 +71,13 @@ export const updateContributionSchema = z
 
 export const deleteContributionSchema = z
   .object({
-    voidReason: z.string().trim().max(2000).optional(),
+    voidReason: z.string().trim().min(5, "Informe o motivo do cancelamento (mínimo de 5 caracteres).").max(2000),
     version: z.number().int().positive(),
   })
+  .strict();
+
+export const createContributionQuerySchema = z
+  .object({ force: z.enum(["true", "false"]).optional() })
   .strict();
 
 export const optionsQuerySchema = z
@@ -95,6 +99,7 @@ export class ContributionQueryDto extends createZodDto(contributionQuerySchema) 
 export class ContributionReportQueryDto extends createZodDto(contributionReportQuerySchema) {}
 export class CreateContributionDto extends createZodDto(createContributionSchema) {}
 export class UpdateContributionDto extends createZodDto(updateContributionSchema) {}
+export class CreateContributionQueryDto extends createZodDto(createContributionQuerySchema) {}
 export class DeleteContributionDto extends createZodDto(deleteContributionSchema) {}
 export class OptionsQueryDto extends createZodDto(optionsQuerySchema) {}
 export class MemberLookupQueryDto extends createZodDto(memberLookupQuerySchema) {}

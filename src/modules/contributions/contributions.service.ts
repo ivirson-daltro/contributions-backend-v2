@@ -219,6 +219,7 @@ export class ContributionsService {
     userId: string,
     keyHeader: string | undefined,
     payload: CreateContributionDto,
+    force = false,
   ): Promise<ContributionItem> {
     const key = keyHeader?.trim();
     if (!key) throw new BadRequestException({ code: "IDEMPOTENCY_KEY_REQUIRED" });
@@ -308,6 +309,26 @@ export class ContributionsService {
       if (!closed.rows[0]) throw new InternalServerErrorException({ code: "INTERNAL" });
       if (closed.rows[0].closed) throw new ConflictException({ code: "MONTH_CLOSED" });
 
+      if (!force && payload.memberId) {
+        const duplicates = await sql<{ id: string; amount: string; occurredOn: string; observation: string | null }>`
+          select id, amount::text, occurred_on::text as "occurredOn", observation
+            from contributions
+           where tenant_id = ${tenantId}::uuid and status = 'ACTIVE'
+             and member_id = ${payload.memberId}::uuid
+             and contribution_type_id = ${type.id}::uuid
+             and occurred_on = ${payload.occurredOn}::date
+             and amount = ${payload.amount}::numeric
+           order by created_at, id limit 5
+        `.execute(trx);
+        if (duplicates.rows.length) {
+          throw new ConflictException({
+            code: "POSSIBLE_DUPLICATE",
+            detail: "Já existe contribuição com o mesmo valor, tipo, membro e data. Confirme para registrar mesmo assim.",
+            errors: duplicates.rows,
+          });
+        }
+      }
+
       const inserted = await sql<{ id: string; amount: string; version: number }>`
         insert into contributions
           (tenant_id, member_id, contribution_type_id, payment_method_id, amount,
@@ -386,7 +407,7 @@ export class ContributionsService {
       const row = existing.rows[0];
       if (!row) throw new NotFoundException({ code: "CONTRIBUTION_NOT_FOUND" });
       if (row.status === "VOIDED") throw new ConflictException({ code: "CONTRIBUTION_VOIDED" });
-      if (row.version !== payload.version) throw new ConflictException({ code: "VERSION_MISMATCH" });
+      if (row.version !== payload.version) throw new ConflictException({ code: "STALE_VERSION" });
 
       const typeId = payload.contributionTypeId ?? row.contribution_type_id;
       const methodId = payload.paymentMethodId ?? row.payment_method_id;
@@ -506,7 +527,7 @@ export class ContributionsService {
     userId: string,
     contributionId: string,
     payload: DeleteContributionDto,
-  ): Promise<{ id: string; status: string; voidReason: string | null }> {
+  ): Promise<{ id: string; status: string; voidReason: string }> {
     return this.transactions.withTenantTx({ tenantId, userId }, async (trx) => {
       const existing = await sql<{
         id: string;
@@ -521,12 +542,12 @@ export class ContributionsService {
       const row = existing.rows[0];
       if (!row) throw new NotFoundException({ code: "CONTRIBUTION_NOT_FOUND" });
       if (row.status === "VOIDED") throw new ConflictException({ code: "ALREADY_VOIDED" });
-      if (row.version !== payload.version) throw new ConflictException({ code: "VERSION_MISMATCH" });
+      if (row.version !== payload.version) throw new ConflictException({ code: "STALE_VERSION" });
 
       const voided = await sql<{ id: string }>`
         update contributions
            set status = 'VOIDED',
-               void_reason = ${payload.voidReason ?? null},
+               void_reason = ${payload.voidReason},
                version = version + 1,
                updated_by = ${userId}::uuid,
                updated_at = now()
@@ -540,13 +561,13 @@ export class ContributionsService {
         action: "CONTRIBUTION_VOIDED",
         entity: "contribution",
         entityId: contributionId,
-        after: { status: "VOIDED", voidReason: payload.voidReason ?? null },
+        after: { status: "VOIDED", voidReason: payload.voidReason },
       });
 
       return {
         id: contributionId,
         status: "VOIDED",
-        voidReason: payload.voidReason ?? null,
+        voidReason: payload.voidReason,
       };
     });
   }

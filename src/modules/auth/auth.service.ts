@@ -17,7 +17,7 @@ import { createHash } from "node:crypto";
 import { SupabaseClient } from "@supabase/supabase-js";
 import { Kysely, sql } from "kysely";
 import { AuthenticatedUser } from "../../common/auth/authenticated-user";
-import { permissionsForRoles } from "../../common/authorization/permissions";
+import { overridesFromRows, resolvePermissions } from "../../common/authorization/role-access";
 import { DATABASE, Database } from "../../common/database/database.module";
 import { AcceptInvitationDto } from "./auth.dto";
 import { SUPABASE_ADMIN } from "./auth.tokens";
@@ -28,6 +28,8 @@ export interface MembershipSummary {
   name: string;
   status: string;
   roles: string[];
+  /** Permissões nesta igreja: padrão dos perfis com os ajustes de acesso da igreja */
+  permissions: string[];
   mfa: {
     required: boolean;
     satisfied: boolean;
@@ -180,7 +182,7 @@ export class AuthService {
 
     return {
       ...response,
-      permissions: permissionsForRoles(membership.roles),
+      permissions: membership.permissions,
       tenant: {
         status: tenant.status,
         timezone: tenant.timezone,
@@ -314,7 +316,11 @@ export class AuthService {
             from tenant_settings
            where tenant_id = ${membership.tenantId}::uuid
         `.execute(trx);
-        return result.rows[0];
+        const access = await sql<{ role: string; module: string; level: string }>`
+          select role, module, level from tenant_role_access
+           where tenant_id = ${membership.tenantId}::uuid
+        `.execute(trx);
+        return result.rows[0] ? { ...result.rows[0], roleAccess: overridesFromRows(access.rows) } : undefined;
       },
     );
     if (!settings) {
@@ -323,6 +329,7 @@ export class AuthService {
 
     return {
       ...membership,
+      permissions: resolvePermissions(membership.roles, settings.roleAccess),
       mfa: {
         required: membership.roles.some((role) =>
           settings.require_mfa_roles.includes(role),

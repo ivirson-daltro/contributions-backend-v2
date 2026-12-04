@@ -61,6 +61,7 @@ export const ROLE_PERMISSIONS = {
     "payables:write",
     "documents:read",
   ],
+  /** Membresia, atas e documentos; o painel e a EBD só para consulta */
   SECRETARY: [
     "dashboard:read",
     "members:read-list",
@@ -68,16 +69,10 @@ export const ROLE_PERMISSIONS = {
     "members:write",
     "members:manage",
     "catalogs:read",
-    "contributions:read",
-    "contributions:write",
     "documents:read",
     "documents:write",
     "ebd:read",
-    "ebd:manage",
-    "ebd:attendance",
     "ebd:report",
-    "ebd:lookup-members",
-    "ebd:edit-member",
   ],
   FISCAL: [
     "dashboard:read",
@@ -129,6 +124,7 @@ export const EBD_ALL_CLASSES_ROLES = ["TENANT_ADMIN", "SECRETARY", "PRESIDENT", 
 export type TenantRole = keyof typeof ROLE_PERMISSIONS;
 export type Permission = (typeof ROLE_PERMISSIONS)[TenantRole][number];
 
+/** Permissões padrão dos perfis, sem os ajustes da igreja (ver role-access.ts) */
 export function permissionsForRoles(roles: readonly string[]): Permission[] {
   const permissions = new Set<Permission>();
   for (const role of roles) {

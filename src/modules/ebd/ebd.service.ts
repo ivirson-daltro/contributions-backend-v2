@@ -18,6 +18,8 @@ export interface EbdContext {
   membershipId: string;
   roles: readonly string[];
   permissions: readonly string[];
+  /** Calculado pela igreja (role-access); sem ele vale a lista padrão de perfis */
+  allClasses?: boolean;
 }
 
 type Trx = Kysely<Database>;
@@ -114,7 +116,8 @@ export class EbdService {
   }
 
   private async scope(trx: Trx, ctx: EbdContext): Promise<Scope> {
-    if (ctx.roles.some((role) => (EBD_ALL_CLASSES_ROLES as readonly string[]).includes(role))) return null;
+    const allClasses = ctx.allClasses ?? ctx.roles.some((role) => (EBD_ALL_CLASSES_ROLES as readonly string[]).includes(role));
+    if (allClasses) return null;
     const result = await sql<{ class_id: string }>`
       select class_id from ebd_class_teachers where tenant_id = ${ctx.tenantId}::uuid and membership_id = ${ctx.membershipId}::uuid
     `.execute(trx);

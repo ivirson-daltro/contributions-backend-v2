@@ -1,14 +1,15 @@
-import { Body, Controller, DefaultValuePipe, Get, Header, ParseBoolPipe, ParseEnumPipe, Put, Query, StreamableFile, UploadedFile, UseInterceptors } from "@nestjs/common";
+import { Body, Controller, DefaultValuePipe, Delete, Get, Header, HttpCode, ParseBoolPipe, ParseEnumPipe, Post, Put, Query, StreamableFile, UploadedFile, UseInterceptors } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
-import { ApiBearerAuth, ApiBody, ApiConsumes, ApiHeader, ApiOkResponse, ApiOperation, ApiProduces, ApiQuery, ApiTags } from "@nestjs/swagger";
+import { ApiBearerAuth, ApiBody, ApiConflictResponse, ApiConsumes, ApiHeader, ApiOkResponse, ApiOperation, ApiProduces, ApiQuery, ApiTags } from "@nestjs/swagger";
 import { AuthenticatedUser } from "../../common/auth/authenticated-user";
 import { CurrentUser } from "../../common/auth/current-user.decorator";
 import { RequirePermissions } from "../../common/authorization/require-permissions.decorator";
 import { CurrentTenant } from "../../common/tenant/current-tenant.decorator";
 import { TenantRequestContext } from "../../common/tenant/tenant-context";
-import { TenantExportQueryDto, TenantSettingsDto, TenantUpdateDto } from "../tenant/tenant.dto";
+import { CancelRequestDto, TenantExportQueryDto, TenantSettingsDto, TenantUpdateDto } from "../tenant/tenant.dto";
 import { TenantExportService } from "../tenant/tenant-export.service";
 import { SettingsService } from "./settings.service";
+import { RoleAccessDto } from "./role-access.dto";
 import { LogoService, LogoTheme } from "./logo.service";
 
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -89,6 +90,52 @@ export class SettingsController {
   }, additionalProperties: false } })
   updateTenant(@CurrentUser() user: AuthenticatedUser, @CurrentTenant() tenant: TenantRequestContext, @Body() body: TenantUpdateDto) {
     return this.service.updateTenant(tenant.tenantId!, user.userId, body);
+  }
+
+  @Get("role-access")
+  @RequirePermissions("tenant-settings:write")
+  @ApiOperation({
+    summary: "Acesso dos perfis nesta igreja",
+    description: "Nível por perfil e módulo (NONE, READ, WRITE) em vigor e o padrão do sistema. O administrador da igreja tem sempre acesso total e não aparece na matriz.",
+  })
+  getRoleAccess(@CurrentUser() user: AuthenticatedUser, @CurrentTenant() tenant: TenantRequestContext) {
+    return this.service.getRoleAccess(tenant.tenantId!, user.userId);
+  }
+
+  @Put("role-access")
+  @RequirePermissions("tenant-settings:write")
+  @ApiOperation({
+    summary: "Ajusta o acesso dos perfis nesta igreja",
+    description: "Envie a matriz (perfil → módulo → nível). O que for igual ao padrão ou omitido volta ao padrão. Módulos só de consulta (dashboard, fees, audit) não aceitam WRITE.",
+  })
+  @ApiBody({ schema: { type: "object", required: ["access"], additionalProperties: false, properties: {
+    access: { type: "object", example: { SECRETARY: { contributions: "NONE", ebd: "READ" }, FISCAL: { members: "READ" } } },
+  } } })
+  updateRoleAccess(@CurrentUser() user: AuthenticatedUser, @CurrentTenant() tenant: TenantRequestContext, @Body() body: RoleAccessDto) {
+    return this.service.updateRoleAccess(tenant.tenantId!, user.userId, body);
+  }
+
+  @Post("cancel-request")
+  @HttpCode(200)
+  @RequirePermissions("tenant-settings:write")
+  @ApiOperation({
+    summary: "Registra o pedido de cancelamento da igreja",
+    description: "Grava o pedido no cadastro da igreja (data, motivo e quem pediu). A plataforma vê o pedido na grade de igrejas; o cancelamento em si é feito depois pela plataforma.",
+  })
+  @ApiBody({ schema: { type: "object", required: ["reason"], additionalProperties: false, properties: {
+    reason: { type: "string", minLength: 5, maxLength: 500 },
+  } } })
+  @ApiConflictResponse({ description: "CANCEL_ALREADY_REQUESTED: já existe pedido registrado." })
+  requestCancellation(@CurrentUser() user: AuthenticatedUser, @CurrentTenant() tenant: TenantRequestContext, @Body() body: CancelRequestDto) {
+    return this.service.requestCancellation(tenant.tenantId!, user.userId, body);
+  }
+
+  @Delete("cancel-request")
+  @RequirePermissions("tenant-settings:write")
+  @ApiOperation({ summary: "Retira o pedido de cancelamento da igreja" })
+  @ApiConflictResponse({ description: "CANCEL_NOT_REQUESTED: não há pedido registrado." })
+  withdrawCancellation(@CurrentUser() user: AuthenticatedUser, @CurrentTenant() tenant: TenantRequestContext) {
+    return this.service.withdrawCancellation(tenant.tenantId!, user.userId);
   }
 
   @Get("settings")
