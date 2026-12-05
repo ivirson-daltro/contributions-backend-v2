@@ -43,7 +43,7 @@ export const cashTransferSchema = z.object({
 }).strict();
 
 export const transferParamsSchema = periodParamsSchema.extend({
-  id: z.string().uuid(),
+  id: z.guid(),
 }).strict();
 
 export class CashTransferDto extends createZodDto(cashTransferSchema) {}

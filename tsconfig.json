@@ -15,7 +15,9 @@
     "noImplicitAny": true,
     "strictBindCallApply": true,
     "forceConsistentCasingInFileNames": true,
-    "noFallthroughCasesInSwitch": true
+    "noFallthroughCasesInSwitch": true,
+    // sharp >= 0.35 publica em "types" os tipos ESM; o require() do CommonJS usa index.d.cts
+    "paths": { "sharp": ["./node_modules/sharp/dist/index.d.cts"] }
   },
   "include": ["src/**/*.ts"],
   "exclude": ["node_modules", "dist", "test"]

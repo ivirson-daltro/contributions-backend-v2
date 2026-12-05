@@ -1,7 +1,7 @@
 import { createZodDto } from "nestjs-zod";
 import { z } from "zod";
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 const date = z.string().date().refine((value) => value >= "2000-01-01" && value <= "2200-12-31", "Data fora do período permitido.");
 const money = z.string().regex(/^\d{1,12}(\.\d{1,2})?$/).refine((value) => /[1-9]/.test(value), "O valor deve ser positivo.");
 const attachments = z.array(uuid).max(20).refine((ids) => new Set(ids).size === ids.length, "Anexos duplicados.");
@@ -25,7 +25,7 @@ export const payableSchema = z.object(fields).strict().superRefine((value, ctx) 
 });
 export const updatePayableSchema = z.object({ ...fields, version: z.number().int().positive() }).strict().superRefine((value, ctx) => {
   const parsed = payableSchema.safeParse(Object.fromEntries(Object.entries(value).filter(([key]) => key !== "version")));
-  if (!parsed.success) for (const issue of parsed.error.issues) ctx.addIssue(issue);
+  if (!parsed.success) for (const issue of parsed.error.issues) ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
 });
 export const payableQuerySchema = z.object({
   q: z.string().trim().max(120).optional(), active: z.enum(["true", "false", "all"]).optional(),

@@ -55,7 +55,7 @@ export type CreateTenantResult = {
   };
 };
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 const reason = z.string().trim().min(5).max(2000);
 
 export const TENANT_STATUSES = ["TRIAL", "ACTIVE", "PAST_DUE", "SUSPENDED", "CANCELLED"] as const;

@@ -13,7 +13,7 @@ export const catalogSchema = z.object({
 export const catalogQuerySchema = z.object({ confirm: z.enum(["true", "false"]).optional() }).strict();
 export const feeRulesSchema = z.object({
   rules: z.array(z.object({
-    id: z.string().uuid().optional(),
+    id: z.guid().optional(),
     name: z.string().trim().min(1).max(120),
     percent: z.string().regex(/^\d{1,3}(\.\d{1,2})?$/),
     rounding: z.enum(["HALF_UP_2", "LEGACY_CENTS_09"]),

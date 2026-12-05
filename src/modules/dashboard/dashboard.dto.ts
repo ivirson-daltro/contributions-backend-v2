@@ -12,7 +12,7 @@ export class DashboardSeriesQueryDto extends createZodDto(
 ) {}
 
 export const dashboardCardSchema = z.object({
-  contributionTypeId: z.string().uuid().nullable(),
+  contributionTypeId: z.guid().nullable(),
 }).strict();
 
 export class DashboardCardDto extends createZodDto(dashboardCardSchema) {}

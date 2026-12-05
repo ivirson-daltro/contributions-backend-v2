@@ -1,3 +1,12 @@
 allowBuilds:
   "@scarf/scarf": false
   sharp: false
+minimumReleaseAgeExclude:
+  - flatted@3.6.1
+overrides:
+  # CVE-2026-137199: injeção de comandos via .bat/.cmd no Windows (corrigido na 7.1.0)
+  cross-spawn: "^7.1.0"
+  # GHSA-362p-2g6x-jgj9 / GHSA-2pmx-fqfh-7m9p (via eslint > flat-cache)
+  flatted: "^3.6.1"
+  # CVE-2026-41907 (via exceljs); 11.x ainda publica CommonJS
+  uuid@8: "^11.1.1"

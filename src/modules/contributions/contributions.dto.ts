@@ -1,7 +1,7 @@
 import { createZodDto } from "nestjs-zod";
 import { z } from "zod";
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 const date = z.string().date();
 const positiveInteger = z.string().regex(/^[1-9]\d*$/);
 

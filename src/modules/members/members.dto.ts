@@ -1,7 +1,7 @@
 import { createZodDto } from "nestjs-zod";
 import { z } from "zod";
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 const date = z.string().date();
 const optionalText = (max: number) => z.string().trim().max(max).nullable().optional();
 const status = z.enum(["ACTIVE", "INACTIVE", "TRANSFERRED", "DECEASED"]);

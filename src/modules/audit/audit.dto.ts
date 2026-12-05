@@ -6,7 +6,7 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const auditQuerySchema = z.object({
   from: date.optional(),
   to: date.optional(),
-  actor: z.union([z.string().uuid(), z.enum(["SYSTEM", "V1"])]).optional(),
+  actor: z.union([z.guid(), z.enum(["SYSTEM", "V1"])]).optional(),
   entity: z.string().regex(/^[a-z_]{1,60}$/).optional(),
   action: z.string().regex(/^[A-Za-z_.]{1,80}$/).optional(),
   q: z.string().trim().min(1).max(120).optional(),
@@ -16,7 +16,7 @@ export const auditQuerySchema = z.object({
   message: "O início do período deve ser anterior ao fim.", path: ["to"],
 });
 
-export const auditIdSchema = z.object({ id: z.string().uuid() }).strict();
+export const auditIdSchema = z.object({ id: z.guid() }).strict();
 
 export class AuditQueryDto extends createZodDto(auditQuerySchema) {}
 export class AuditIdDto extends createZodDto(auditIdSchema) {}

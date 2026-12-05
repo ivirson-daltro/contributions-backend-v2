@@ -1,7 +1,7 @@
 import { createZodDto } from "nestjs-zod";
 import { z } from "zod";
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 const date = z.string().date();
 const amount = z.string().regex(/^\d{1,12}(\.\d{1,2})?$/);
 const attachmentIds = z.array(uuid).max(20).refine(
