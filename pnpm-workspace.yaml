@@ -10,3 +10,11 @@ overrides:
   flatted: "^3.6.1"
   # CVE-2026-41907 (via exceljs); 11.x ainda publica CommonJS
   uuid@8: "^11.1.1"
+  # CVE-2026-118773 / CVE-2026-144291 e minimatch CVE-2026-118764 / CVE-2026-140006 (via @nestjs/cli)
+  glob@13: "^14.0.7"
+  # CVE-2026-140012 (via @nestjs/cli > webpack)
+  terser: "^5.51.3"
+  # glob 7 sem correção (exceljs > unzipper 0.10 > fstream > rimraf 2); 0.12 removeu essa cadeia
+  unzipper@0.10: "^0.12.5"
+  # glob 7 sem correção (exceljs > archiver > archiver-utils, só usa glob.sync, compatível)
+  glob@7: "^14.0.7"
