@@ -65,6 +65,9 @@ async function seedTenant(h, tenant) {
   // Membros
   ids.memberId = (await call("POST", "/members", { name: `Maria ${tenant.key}`, memberTypeId: ids.memberTypeId, birthDate: "1990-05-10" })).id;
   ids.guardianMemberId = (await call("POST", "/members", { name: `Jose ${tenant.key}`, memberTypeId: ids.memberTypeId })).id;
+  // professor da EBD é membro; o acesso com perfil de professor fica vinculado a esse cadastro
+  ids.teacherMemberId = (await call("POST", "/members", { name: `Professora ${tenant.key}`, memberTypeId: ids.memberTypeId, birthDate: "1980-03-15" })).id;
+  await call("PUT", `/team/users/${tenant.users.EBD_TEACHER.membershipId}/member`, { memberId: ids.teacherMemberId });
 
   // Fechamento: abertura, depósito e conferência semanal do mês corrente
   await call("PUT", `/monthly-closings/${year}/${month}/opening-balance`, { amount: "100.00", cash: "50.00" });
@@ -135,8 +138,9 @@ async function seedTenant(h, tenant) {
   ids.periodId = period.id;
   await call("POST", `/ebd/periods/${ids.periodId}/activate`);
   ids.classId = (await call("POST", "/ebd/classes", { name: `Adultos ${tenant.key}`, kind: "AGE", minAge: 18 })).id;
-  await call("PUT", `/ebd/classes/${ids.classId}/teachers`, { teachers: [{ membershipId: tenant.users.EBD_TEACHER.membershipId, role: "TEACHER" }] });
-  ids.studentId = (await call("POST", "/ebd/students", { memberId: ids.memberId })).id;
+  await call("PUT", `/ebd/classes/${ids.classId}/teachers`, { teachers: [{ memberId: ids.teacherMemberId, role: "TEACHER" }] });
+  // todo membro já é aluno
+  ids.studentId = list(await call("GET", "/ebd/students?kind=MEMBER&pageSize=100")).find((item) => item.memberId === ids.memberId).id;
   ids.enrollmentId = (await call("POST", "/ebd/enrollments", { studentId: ids.studentId, classId: ids.classId, periodId: ids.periodId, enrolledOn: `${year}-01-02` })).id;
   const lesson = await call("POST", "/ebd/lessons", { classId: ids.classId, periodId: ids.periodId, lessonDate: date, title: "Aula 1" });
   ids.lessonId = lesson.id;

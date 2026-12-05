@@ -14,7 +14,7 @@ Object.assign(process.env, {
 require("reflect-metadata");
 const { EbdService } = require("../dist/modules/ebd/ebd.service");
 const { EbdController } = require("../dist/modules/ebd/ebd.controller");
-const { studentSchema, attendanceSchema, periodSchema } = require("../dist/modules/ebd/ebd.dto");
+const { studentSchema, attendanceSchema, periodSchema, withdrawSchema, noteSchema } = require("../dist/modules/ebd/ebd.dto");
 const { permissionsForRoles } = require("../dist/common/authorization/permissions");
 const { REQUIRED_PERMISSIONS_KEY } = require("../dist/common/authorization/require-permissions.decorator");
 const { mapDatabaseError } = require("../dist/common/http/db-error-mapper");
@@ -42,10 +42,15 @@ async function setup() {
     insert into members (id, tenant_id, name, phone, birth_date) values
       ('${id(301)}', '${TENANT}', 'Maria Souza', '71 99999-0001', '1990-05-01'),
       ('${id(302)}', '${TENANT}', 'José Lima', '71 99999-0002', '1985-01-01'),
-      ('${id(303)}', '${OTHER}', 'Outra Igreja', null, null);
+      ('${id(303)}', '${OTHER}', 'Outra Igreja', null, null),
+      ('${id(311)}', '${TENANT}', 'Ana Professora', null, '1970-01-01'),
+      ('${id(312)}', '${TENANT}', 'Bruno Professor', null, '1975-01-01');
+    -- professores são membros; os que têm acesso estão vinculados ao cadastro de membro
+    insert into tenant_memberships (id, tenant_id, user_id, member_id) values
+      ('${SUPER.membershipId}', '${TENANT}', '${SUPER.userId}', null), ('${TEACHER_A.membershipId}', '${TENANT}', '${TEACHER_A.userId}', '${id(311)}'),
+      ('${TEACHER_B.membershipId}', '${TENANT}', '${TEACHER_B.userId}', '${id(312)}');
     insert into tenant_memberships (id, tenant_id, user_id) values
-      ('${SUPER.membershipId}', '${TENANT}', '${SUPER.userId}'), ('${TEACHER_A.membershipId}', '${TENANT}', '${TEACHER_A.userId}'),
-      ('${TEACHER_B.membershipId}', '${TENANT}', '${TEACHER_B.userId}'), ('${PRESIDENT.membershipId}', '${TENANT}', '${PRESIDENT.userId}'),
+      ('${PRESIDENT.membershipId}', '${TENANT}', '${PRESIDENT.userId}'),
       ('${SECRETARY.membershipId}', '${TENANT}', '${SECRETARY.userId}');
     insert into user_profiles values ('${TEACHER_A.userId}', 'Ana Professora'), ('${TEACHER_B.userId}', 'Bruno Professor');
   `);
@@ -82,13 +87,16 @@ async function setup() {
   await service.activatePeriod(admin, period.id);
   const classA = await service.createClass(admin, { name: "Adultos", minAge: 18 });
   const classB = await service.createClass(admin, { name: "Jovens", minAge: 12, maxAge: 17 });
-  await service.setTeachers(admin, classA.id, { teachers: [{ membershipId: TEACHER_A.membershipId, role: "TEACHER" }] });
-  await service.setTeachers(admin, classB.id, { teachers: [{ membershipId: TEACHER_B.membershipId, role: "TEACHER" }] });
+  await service.setTeachers(admin, classA.id, { teachers: [{ memberId: id(311), role: "TEACHER" }] });
+  await service.setTeachers(admin, classB.id, { teachers: [{ memberId: id(312), role: "TEACHER" }] });
   return { db, service, actions, admin, period, classA, classB };
 }
 
+/** Todo membro já é aluno: `{ memberId }` acha o registro dele; o resto cadastra visitante ou criança */
 async function student(service, admin, classId, periodId, body, enrolledOn = day(-50)) {
-  const created = await service.createStudent(admin, body);
+  const created = body.memberId
+    ? (await service.listStudents(admin, { kind: "MEMBER", pageSize: 100 })).data.find((item) => item.memberId === body.memberId)
+    : await service.createStudent(admin, body);
   const enrollment = await service.enroll(admin, { studentId: created.id, classId, periodId, enrolledOn });
   return { ...created, enrollmentId: enrollment.id };
 }
@@ -139,7 +147,7 @@ test("contratos e tradução das travas do banco", () => {
 test("professor só enxerga as próprias classes; matrícula única por período", async () => {
   const { service, admin, period, classA, classB } = await setup();
   const ana = await student(service, admin, classA.id, period.id, { memberId: id(301) });
-  const joao = await student(service, admin, classB.id, period.id, { name: "João Visitante", birthDate: day(-365 * 14), guardianName: "Rita", guardianPhone: "71 9", guardianConsent: true });
+  const joao = await student(service, admin, classB.id, period.id, { kind: "VISITOR", name: "João Visitante", birthDate: day(-365 * 14) });
 
   const teacher = ctx(TEACHER_A);
   const classes = await service.listClasses(teacher);
@@ -153,13 +161,14 @@ test("professor só enxerga as próprias classes; matrícula única por período
   const list = await service.listStudents(teacher, {});
   assert.deepEqual(list.data.map((item) => item.name), ["Maria Souza"], "aluno membro usa o nome do cadastro");
   assert.equal(list.data[0].current.className, "Adultos");
-  assert.equal((await service.listStudents(admin, {})).meta.total, 2);
+  assert.equal((await service.listStudents(admin, { kind: "VISITOR" })).meta.total, 1);
+  assert.equal((await service.listStudents(admin, { kind: "MEMBER" })).meta.total, 4, "todo membro da igreja é aluno");
 
   await assert.rejects(service.enroll(admin, { studentId: ana.id, classId: classA.id, periodId: period.id }), /ebd_enrollments_active_uk/);
   // classe por idade: só entra quem está na faixa
   await assert.rejects(service.transfer(admin, ana.enrollmentId, { classId: classB.id, on: day(-10) }),
     (error) => codeOf(error) === "EBD_AGE_OUT_OF_RANGE" && /faixa da classe Jovens \(12 a 17 anos\)/.test(error.getResponse().detail));
-  const noBirth = await service.createStudent(admin, { name: "Sem Nascimento" });
+  const noBirth = await service.createStudent(admin, { kind: "VISITOR", name: "Sem Nascimento" });
   await assert.rejects(service.enroll(admin, { studentId: noBirth.id, classId: classA.id, periodId: period.id }), (error) => codeOf(error) === "EBD_AGE_UNKNOWN");
   // classe especial (novos convertidos): só o superintendente coloca e tira
   const converts = await service.createClass(admin, { name: "Novos convertidos", kind: "SPECIAL", minAge: 10 });
@@ -175,17 +184,35 @@ test("professor só enxerga as próprias classes; matrícula única por período
   assert.deepEqual(detail.enrollments.map((item) => [item.className, item.status]), [["Novos convertidos", "ACTIVE"], ["Adultos", "TRANSFERRED"]]);
   await assert.rejects(service.transfer(ctx(SECRETARY), moved.id, { classId: classA.id, on: day(-6) }),
     (error) => codeOf(error) === "EBD_SUPERINTENDENT_REQUIRED", "sair da classe especial também é do superintendente");
-  await service.withdraw(admin, moved.id, day(-5));
-  assert.equal((await service.getStudent(admin, ana.id)).enrollments[0].status, "WITHDRAWN");
+  // CT-EBD-092: a saída aceita um comentário, que aparece no histórico do aluno e na classe
+  await service.withdraw(admin, moved.id, day(-5), "Mudou de cidade");
+  const after = (await service.getStudent(admin, ana.id)).enrollments[0];
+  assert.equal(after.status, "WITHDRAWN");
+  assert.equal(after.leftNote, "Mudou de cidade");
+  const summary = await service.classSummary(admin, converts.id, period.id);
+  assert.equal(summary.students.find((row) => row.studentId === ana.id).leftNote, "Mudou de cidade");
+  assert.equal(detail.enrollments[1].leftNote, null, "transferência não leva comentário");
+  assert.equal(withdrawSchema.parse({ on: day(0), note: "   " }).note, undefined, "só espaços vira sem comentário");
+  assert.equal(withdrawSchema.safeParse({ on: day(0), note: "x".repeat(501) }).success, false);
 });
 
-test("aluno: menor sem vínculo exige responsável e consentimento; membro não vira dois alunos", async () => {
+test("aluno: criança (menor de 12) exige nascimento, responsável e consentimento; visitante não", async () => {
   const { service, admin, db } = await setup();
-  const child = { name: "Pedrinho", birthDate: day(-365 * 8) };
+  const child = { kind: "CHILD", name: "Pedrinho", birthDate: day(-365 * 8) };
+  await assert.rejects(service.createStudent(admin, { kind: "CHILD", name: "Sem data", guardianMemberId: id(301), guardianConsent: true }),
+    (error) => codeOf(error) === "EBD_CHILD_BIRTH_REQUIRED");
+  await assert.rejects(service.createStudent(admin, { ...child, birthDate: day(-365 * 13), guardianMemberId: id(301), guardianConsent: true }),
+    (error) => codeOf(error) === "EBD_CHILD_TOO_OLD", "12 anos ou mais é visitante");
+  await assert.rejects(service.createStudent(admin, { kind: "VISITOR", name: "Pequeno", birthDate: day(-365 * 8) }),
+    (error) => codeOf(error) === "EBD_VISITOR_IS_CHILD");
+  const visitor = await service.createStudent(admin, { kind: "VISITOR", name: "Visitante de 14", birthDate: day(-365 * 14) });
+  assert.equal(visitor.kind, "VISITOR");
+  assert.equal(visitor.guardian.name, null, "visitante não pede responsável");
   await assert.rejects(service.createStudent(admin, child), (error) => codeOf(error) === "EBD_GUARDIAN_REQUIRED");
   await assert.rejects(service.createStudent(admin, { ...child, guardianName: "Maria", guardianPhone: "71 9" }),
     (error) => codeOf(error) === "EBD_GUARDIAN_REQUIRED", "sem consentimento");
   const created = await service.createStudent(admin, { ...child, guardianMemberId: id(301), guardianConsent: true });
+  assert.equal(created.kind, "CHILD");
   assert.equal(created.minor, true);
   assert.equal(created.guardian.name, "Maria Souza");
   assert.ok(created.guardian.consentAt);
@@ -193,9 +220,6 @@ test("aluno: menor sem vínculo exige responsável e consentimento; membro não 
   const edited = await service.updateStudent(admin, created.id, { ...child, name: "Pedro", guardianMemberId: id(301) });
   assert.equal(edited.guardian.consentAt, consentAt, "editar não renova o consentimento");
 
-  await service.createStudent(admin, { memberId: id(302) });
-  await assert.rejects(service.createStudent(admin, { memberId: id(302) }), /ebd_students_member_uk/);
-  await assert.rejects(service.createStudent(admin, { memberId: id(303) }), (error) => codeOf(error) === "INVALID_REFERENCE", "membro de outra igreja");
   const lookup = await service.lookupMembers(admin, "jose");
   assert.equal(lookup[0].name, "José Lima");
   assert.ok(lookup[0].studentId);
@@ -203,11 +227,56 @@ test("aluno: menor sem vínculo exige responsável e consentimento; membro não 
   assert.ok(audit.every((row) => !JSON.stringify(row.after).includes("birthDate")), "nascimento não vai ao log");
 });
 
+test("todo membro é aluno: cadastro automático, situação do membro e cadastro da EBD só de visitante e criança", async () => {
+  const { service, admin, db, period, classA } = await setup();
+  assert.equal(studentSchema.safeParse({ memberId: id(302) }).success, false, "não se cadastra membro como aluno");
+  await db.exec(`insert into members (id, tenant_id, name, birth_date) values ('${id(320)}', '${TENANT}', 'Novo Membro', '1990-01-01')`);
+  const members = await service.listStudents(admin, { kind: "MEMBER" });
+  const novo = members.data.find((item) => item.memberId === id(320));
+  assert.ok(novo, "membro novo vira aluno na hora");
+  assert.equal(novo.kind, "MEMBER");
+  assert.ok(!members.data.some((item) => item.name === "Outra Igreja"));
+  // aluno membro: só situação e observações; os dados vêm do cadastro de membros
+  const kept = await service.updateStudent(admin, novo.id, { name: "Outro Nome", notes: "Prefere a classe da manhã" });
+  assert.equal(kept.name, "Novo Membro");
+  assert.equal(kept.notes, "Prefere a classe da manhã");
+  // membro inativo: aluno inativo, não matricula; membro excluído some da lista
+  await db.exec(`update members set status = 'INACTIVE' where id = '${id(320)}'`);
+  assert.equal((await service.getStudent(admin, novo.id)).status, "INACTIVE");
+  await assert.rejects(service.enroll(admin, { studentId: novo.id, classId: classA.id, periodId: period.id }),
+    (error) => codeOf(error) === "EBD_STUDENT_INACTIVE");
+  await db.exec(`update members set deleted_at = now() where id = '${id(320)}'`);
+  assert.ok(!(await service.listStudents(admin, { kind: "MEMBER" })).data.some((item) => item.memberId === id(320)));
+});
+
+test("professor é membro, com ou sem acesso ao sistema", async () => {
+  const { service, admin, db, classA } = await setup();
+  const options = await service.teacherOptions(admin);
+  const jose = options.find((item) => item.memberId === id(302));
+  assert.equal(jose.hasAccess, false);
+  assert.equal(options.find((item) => item.memberId === id(311)).hasAccess, true);
+  assert.ok(!options.some((item) => item.name === "Outra Igreja"));
+  // José não tem acesso ao sistema e passa a ser professor auxiliar da classe A
+  const updated = await service.setTeachers(admin, classA.id, { teachers: [{ memberId: id(311), role: "TEACHER" }, { memberId: id(302), role: "ASSISTANT" }] });
+  assert.deepEqual(updated.teachers.map((item) => [item.name, item.role, item.hasAccess]),
+    [["Ana Professora", "TEACHER", true], ["José Lima", "ASSISTANT", false]]);
+  await assert.rejects(service.setTeachers(admin, classA.id, { teachers: [{ memberId: id(303), role: "TEACHER" }] }),
+    (error) => codeOf(error) === "INVALID_REFERENCE", "membro de outra igreja");
+  await assert.rejects(service.setTeachers(admin, classA.id, { teachers: [{ membershipId: ctx(TEACHER_A).membershipId, role: "TEACHER" }] }),
+    /./, "o professor não é mais indicado pelo acesso");
+  // a aula registrada pela professora fica, por padrão, em nome do membro dela
+  const lesson = await service.createLesson(ctx(TEACHER_A), { classId: classA.id, periodId: (await service.listPeriods(admin))[0].id, lessonDate: day(-3) });
+  assert.deepEqual(lesson.taughtBy, { memberId: id(311), name: "Ana Professora" });
+  // acesso de professor sem vínculo com o cadastro de membro não enxerga classe nenhuma
+  await db.exec(`update tenant_memberships set member_id = null where id = '${TEACHER_A.membershipId}'`);
+  assert.equal((await service.listClasses(ctx(TEACHER_A))).classes.length, 0);
+});
+
 test("chamada: frequência, faltas seguidas, quem entrou depois e chamada completa", async () => {
   const { service, admin, period, classA, actions } = await setup();
   const teacher = ctx(TEACHER_A);
   const maria = await student(service, admin, classA.id, period.id, { memberId: id(301) });
-  const late = await student(service, admin, classA.id, period.id, { name: "Chegou Depois", birthDate: "1980-01-01" }, day(-12));
+  const late = await student(service, admin, classA.id, period.id, { kind: "VISITOR", name: "Chegou Depois", birthDate: "1980-01-01" }, day(-12));
 
   // aula futura: não dá para marcar como realizada
   const future = await service.createLesson(teacher, { classId: classA.id, periodId: period.id, lessonDate: day(3) });
@@ -309,6 +378,11 @@ test("anotações: autor e professores da classe; presidente lê tudo e fica reg
   await assert.rejects(service.removeNote(ctx(TEACHER_A), note.id, 1), (error) => codeOf(error) === "STALE_VERSION");
   await service.removeNote(ctx(TEACHER_A), note.id, 2);
   assert.equal((await service.listNotes(ctx(TEACHER_A), maria.id)).length, 1);
+
+  // CT-EBD-142: tipo Pedagógico, gravado no banco com as mesmas regras de leitura
+  await service.createNote(ctx(TEACHER_A), maria.id, { kind: "PEDAGOGICAL", note: "Lê bem; precisa participar mais." });
+  assert.deepEqual((await service.listNotes(ctx(TEACHER_A), maria.id)).map((item) => item.kind).sort(), ["FOLLOW_UP", "PEDAGOGICAL"]);
+  assert.equal(noteSchema.safeParse({ kind: "OTHER", note: "x" }).success, false);
 });
 
 test("isolamento: com o role da API, outra igreja não vê nada da EBD", async () => {
@@ -319,7 +393,8 @@ test("isolamento: com o role da API, outra igreja não vê nada da EBD", async (
     await tx.query(`set local role ibg_api`);
     await tx.query(`select set_config('app.tenant_id', $1, true)`, [OTHER]);
     for (const table of ["ebd_periods", "ebd_classes", "ebd_students", "ebd_enrollments", "ebd_class_teachers"]) {
-      assert.equal((await tx.query(`select count(*)::int as n from ${table}`)).rows[0].n, 0, table);
+      // a outra igreja só enxerga o que é dela (o membro dela já é aluno dela)
+      assert.equal((await tx.query(`select count(*)::int as n from ${table} where tenant_id <> $1`, [OTHER])).rows[0].n, 0, table);
     }
   });
   // cada tentativa recusada aborta a própria transação

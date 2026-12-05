@@ -33,6 +33,30 @@ const { seedTenant } = require("./helpers/seed.cjs");
     }
   });
 
+  // Conta de tesoureiro ainda sem autenticador: o perfil altera dados, então o primeiro acesso passa pela configuração do MFA (CT-E2E-001)
+  const newMfa = h.supabase.addUser({ email: "sem.mfa@example.test", displayName: "Sem MFA", aal: "aal1" });
+  await h.asOwner(async (db) => {
+    await db.query(`insert into auth.users (id, email) values ($1, $2)`, [newMfa.id, newMfa.email]);
+    await db.query(`insert into user_profiles (user_id, display_name) values ($1, $2) on conflict do nothing`, [newMfa.id, newMfa.displayName]);
+    const membership = await db.query(
+      `insert into tenant_memberships (tenant_id, user_id, status) values ($1, $2, 'ACTIVE') returning id`,
+      [h.tenants.A.id, newMfa.id],
+    );
+    await db.query(`insert into membership_roles (tenant_id, membership_id, role) values ($1, $2, 'TREASURER')`, [h.tenants.A.id, membership.rows[0].id]);
+  });
+
+  // Fiscal sem autenticador: só consulta, entra sem MFA (RN-2.3)
+  const readOnly = h.supabase.addUser({ email: "so.consulta@example.test", displayName: "Fiscal Consulta", aal: "aal1" });
+  await h.asOwner(async (db) => {
+    await db.query(`insert into auth.users (id, email) values ($1, $2)`, [readOnly.id, readOnly.email]);
+    await db.query(`insert into user_profiles (user_id, display_name) values ($1, $2) on conflict do nothing`, [readOnly.id, readOnly.displayName]);
+    const membership = await db.query(
+      `insert into tenant_memberships (tenant_id, user_id, status) values ($1, $2, 'ACTIVE') returning id`,
+      [h.tenants.A.id, readOnly.id],
+    );
+    await db.query(`insert into membership_roles (tenant_id, membership_id, role) values ($1, $2, 'FISCAL')`, [h.tenants.A.id, membership.rows[0].id]);
+  });
+
   // Administrador da plataforma (grade de igrejas com o pedido de cancelamento)
   const platformAdmin = h.supabase.addUser({ email: "plataforma@example.test", displayName: "Equipe Plataforma" });
   await h.asOwner(async (db) => {
@@ -53,6 +77,9 @@ const { seedTenant } = require("./helpers/seed.cjs");
       users: Object.fromEntries(Object.entries(tenant.users).map(([role, user]) => [role, user.email])),
     }])),
     multiChurchUser: multi.email,
+    mfaSetupUser: newMfa.email,
+    readOnlyUser: readOnly.email,
+    totpCode: "123456",
     seed: { A: seedA, B: seedB },
   };
   const target = path.join(__dirname, "..", "..", "frontend", "e2e", ".fixture.json");

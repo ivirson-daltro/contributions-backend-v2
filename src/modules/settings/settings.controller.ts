@@ -156,7 +156,6 @@ export class SettingsController {
     requirePaymentReceipt: { type: "boolean" },
     attachmentMaxMb: { type: "integer", minimum: 1, maximum: 25 },
     attachmentMaxFiles: { type: "integer", minimum: 1, maximum: 20 },
-    requireMfaRoles: { type: "array", items: { type: "string", enum: ["TENANT_ADMIN", "TREASURER"] } },
     cascadeReopen: { type: "boolean" },
   } } })
   updatePreferences(@CurrentUser() user: AuthenticatedUser, @CurrentTenant() tenant: TenantRequestContext, @Body() body: TenantSettingsDto) {

@@ -321,12 +321,12 @@ describe("isolamento HTTP, toda rota de igreja", () => {
       ["POST", "/payables", { description: "x", categoryId: b.categoryId, amount: "1.00", type: "ONCE", dueDate: date, startDate: date }, key()],
       ["POST", "/members", { name: "Cruzado", memberTypeId: b.memberTypeId }, {}],
       ["POST", "/team/invitations", { email: "cruzado@example.test", roles: ["FISCAL"], memberId: b.memberId }, {}],
-      ["POST", "/ebd/students", { memberId: b.memberId }, {}],
-      ["POST", "/ebd/students", { name: "Visitante", guardianMemberId: b.memberId }, {}],
+      ["POST", "/ebd/students", { kind: "CHILD", name: "Criança", birthDate: `${Number(date.slice(0, 4)) - 8}-01-01`, guardianMemberId: b.memberId, guardianConsent: true }, {}],
       ["POST", "/ebd/enrollments", { studentId: a.studentId, classId: b.classId, periodId: a.periodId }, {}],
       ["POST", "/ebd/enrollments", { studentId: b.studentId, classId: a.classId, periodId: a.periodId }, {}],
       ["POST", "/ebd/lessons", { classId: b.classId, periodId: a.periodId, lessonDate: date }, {}],
-      ["PUT", `/ebd/classes/${a.classId}/teachers`, { teachers: [{ membershipId: B.users.EBD_TEACHER.membershipId, role: "TEACHER" }] }, {}],
+      ["PUT", `/ebd/classes/${a.classId}/teachers`, { teachers: [{ memberId: b.teacherMemberId, role: "TEACHER" }] }, {}],
+      ["POST", "/ebd/lessons", { classId: a.classId, periodId: a.periodId, lessonDate: date, taughtByMemberId: b.teacherMemberId }, {}],
     ];
     const before = await fingerprintB();
     const problems = [];

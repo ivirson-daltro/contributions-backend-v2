@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Permission } from "../authorization/permissions";
-import { RoleAccessOverrides, resolvePermissions, seesAllEbdClasses } from "../authorization/role-access";
+import { RoleAccessOverrides, requiresMfa, resolvePermissions, seesAllEbdClasses } from "../authorization/role-access";
 
 export interface TenantRequestContext {
   requestId: string;
@@ -14,7 +14,8 @@ export interface TenantRequestContext {
   ebdAllClasses?: boolean;
   tenantStatus?: string;
   timezone?: string;
-  requireMfaRoles: string[];
+  /** A associação tem alguma permissão de escrita nesta igreja e por isso exige MFA (aal2) */
+  mfaRequired: boolean;
 }
 
 @Injectable()
@@ -23,7 +24,7 @@ export class TenantContext {
 
   run(requestId: string, callback: () => void): void {
     this.storage.run(
-      { requestId, roles: [], permissions: [], requireMfaRoles: [] },
+      { requestId, roles: [], permissions: [], mfaRequired: false },
       callback,
     );
   }
@@ -33,7 +34,7 @@ export class TenantContext {
   }
 
   setTenant(
-    context: Omit<TenantRequestContext, "requestId" | "permissions" | "ebdAllClasses"> & {
+    context: Omit<TenantRequestContext, "requestId" | "permissions" | "ebdAllClasses" | "mfaRequired"> & {
       requestId?: string;
       /** Ajustes de acesso por perfil desta igreja */
       roleAccess?: RoleAccessOverrides;
@@ -42,8 +43,10 @@ export class TenantContext {
     const current = this.storage.getStore();
     if (!current) return;
     const { roleAccess, ...rest } = context;
+    const permissions = resolvePermissions(context.roles, roleAccess);
     Object.assign(current, rest, {
-      permissions: resolvePermissions(context.roles, roleAccess),
+      permissions,
+      mfaRequired: requiresMfa(permissions),
       ebdAllClasses: seesAllEbdClasses(context.roles, roleAccess),
     });
   }

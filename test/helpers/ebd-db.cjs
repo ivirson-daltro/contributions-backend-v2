@@ -40,7 +40,7 @@ async function ebdDb() {
       constraint attachments_owner_ck check (status = 'PENDING' or num_nonnulls(contribution_id, expense_id, payable_id) = 1));
     create table audit_log (action text, entity text, entity_id text, "before" jsonb, "after" jsonb, reason text);
   `);
-  for (const file of ["20261202120012_ebd.sql", "20261203130000_ebd_rules.sql"]) {
+  for (const file of ["20261202120012_ebd.sql", "20261203130000_ebd_rules.sql", "20261204130000_ebd_withdraw_note.sql", "20261204140000_ebd_note_pedagogical.sql", "20261204150000_ebd_members_teachers.sql"]) {
     await db.exec(fs.readFileSync(path.join(__dirname, "../../supabase/migrations", file), "utf8"));
   }
   await db.exec(`set search_path = public, pg_temp`);

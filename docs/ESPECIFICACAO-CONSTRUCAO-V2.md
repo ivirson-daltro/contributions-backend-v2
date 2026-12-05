@@ -51,7 +51,7 @@ O negócio ainda não respondeu às decisões pendentes (consolidadas no Apêndi
 | D-04 | Pagamento de conta | Valor pago ≠ previsto é permitido e sinalizado; valor zero não (`paid_amount > 0` [DB]) | Não |
 | D-05 | Retenção | Anexos e auditoria: 5 anos; tenant cancelado: dados retidos 90 dias | Parâmetro de job |
 | D-06 | Relatório por meio de pagamento | Detalhado por `kind`, mais a linha “Pix × demais” para paridade com a v1 | Não |
-| D-07 | MFA | Obrigatório para TENANT_ADMIN e TREASURER (`require_mfa_roles`) e **sempre** para o ADMIN global (`aal2` no console) | Parcial |
+| D-07 | MFA | Obrigatório para **os perfis que fazem escrita**: quem tem alguma permissão de alterar dados na igreja (com os ajustes de acesso da igreja, RN-2.3); dispensado para quem só consulta; **sempre** para o ADMIN global (`aal2` no console) | Implementado |
 | D-08 | Como a v1 gravou `contributions.date` | `LOCAL` (data de negócio). **Confirmar com a query G.2 (Apêndice G) antes da carga** | Sim (`etl.config`: `contribution_date_mode`, `timezone`) |
 | D-09 | Senhas no corte | Usuários criados no Auth sem senha + convite no dia do corte; importar hash bcrypt só se testado em staging | Flag do script |
 | D-10 | Menus | Derivados das **permissões efetivas** da associação (`permissions` do `/me`, já com os ajustes da igreja). Com a matriz padrão: Secretário não vê Contribuições; Fiscal vê Membros só para consulta; quem só tem perfis da EBD entra direto na EBD | Sim (§5.3) |
@@ -123,7 +123,7 @@ Módulo Nest = **controller → application service (caso de uso, 1 transação)
 RequestId → Helmet/CORS → Throttler (IP + usuário + tenant)
  → JwtAuthGuard (JWKS Supabase; extrai sub, aal)
  → TenantGuard (X-Tenant-Id: associação ACTIVE + status do tenant)
- → MfaGuard (aal2 exigido se perfil ∈ require_mfa_roles)
+ → MfaGuard (aal2 exigido se as permissões em vigor na igreja incluem alguma de escrita, RN-2.3)
  → PermissionsGuard (@RequirePermissions)
  → ZodValidationPipe → IdempotencyInterceptor (POST financeiros)
  → Controller → UseCase (withTenantTx) → AuditService (mesma tx)
@@ -216,6 +216,9 @@ Logs JSON com `requestId`, `tenantId`, `userId`, rota, status, latência (nunca 
 | `20261203200000_tenant_cancel_request` | Pedido de cancelamento no cadastro da igreja (`tenants.cancel_requested_at/reason/by`) e na lista da plataforma |
 | `20261203210000_tenant_role_access` | Ajustes de acesso por perfil e módulo (`tenant_role_access`, §5.3) |
 | `20261204120000_platform_user_lookup` | `v2_platform_user_id_by_email`: o console da plataforma (role `ibg_platform`) acha a conta pelo e-mail sem ler `auth.users` |
+| `20261204130000_ebd_withdraw_note` | `ebd_enrollments.left_note`: comentário opcional da saída do aluno (só em `WITHDRAWN`, até 500 caracteres) |
+| `20261204140000_ebd_note_pedagogical` | Tipo de anotação `PEDAGOGICAL` (“Pedagógico”) em `ebd_student_notes` |
+| `20261204150000_ebd_members_teachers` | `ebd_students.kind` (`MEMBER`/`VISITOR`/`CHILD`), registro de aluno para todo membro (carga inicial e gatilho em `members`); `ebd_class_teachers.member_id` e `ebd_lessons.taught_by_member_id` no lugar do acesso. Professor sem cadastro de membro vinculado ao acesso é descartado na migração |
 
 **Carga (`etl/`)**:
 
@@ -494,7 +497,7 @@ Formato de cada feature: **Objetivo · Regras · Back-end (endpoints, dados, tra
 |---|---|---|---|
 | GET | `/public/tenants/by-slug/:slug` *(público)* | — | `{ id, name, slug }` apenas (o front resolve a igreja pelo subdomínio) |
 | GET / PUT | `/tenant` | `tenant-settings:write` (PUT) | `{ name, document, timezone }` |
-| GET / PUT | `/tenant/settings` | `tenant-settings:write` | `{ weekStartsOn, allowFutureDates, payableWindowDays (0–60), payableAlertDays, attachmentMaxMb (≤25), attachmentMaxFiles (≤20), requireMfaRoles[], cascadeReopen, requirePaymentReceipt }` |
+| GET / PUT | `/tenant/settings` | `tenant-settings:write` | `{ weekStartsOn, allowFutureDates, payableWindowDays (0–60), payableAlertDays, attachmentMaxMb (≤25), attachmentMaxFiles (≤20), cascadeReopen, requirePaymentReceipt }` |
 | GET / PUT | `/tenant/logo?theme=LIGHT|DARK` | leitura: qualquer associação; PUT: `tenant-settings:write` | Logo por tema (PNG/JPEG/WebP até 2 MB); sem a escura, usa a clara |
 | GET | `/tenant/export?includeMembers` | `data:export` | Planilha XLSX gerada na hora (RN-1.5) |
 | POST | `/tenant/cancel-request` | `tenant-settings:write` | `{ reason }` → registra o pedido (auditado); **não** altera o status nem envia mensagem |
@@ -507,7 +510,7 @@ Formato de cada feature: **Objetivo · Regras · Back-end (endpoints, dados, tra
 
 **Front-end**
 - `/onboarding`: checklist persistente para o TENANT_ADMIN recém-chegado (importar membros, revisar catálogos, definir saldo de abertura, convidar usuários), cada item com link e marcação automática.
-- Configurações da igreja (dados, preferências, logos; alterações de `requireMfaRoles` com aviso); botão de exportação que baixa a planilha; bloco de cancelamento: sem pedido, “Registrar pedido” com motivo; com pedido, mostra data, quem pediu e motivo e oferece “Retirar pedido” (sem link de WhatsApp ou mensagem). Sem campos de `slug`/`status`.
+- Configurações da igreja (dados, preferências, logos; o quadro “Proteção dos acessos” explica a regra do MFA e leva ao acesso dos perfis); botão de exportação que baixa a planilha; bloco de cancelamento: sem pedido, “Registrar pedido” com motivo; com pedido, mostra data, quem pediu e motivo e oferece “Retirar pedido” (sem link de WhatsApp ou mensagem). Sem campos de `slug`/`status`.
 - `/access` — Acesso dos perfis (§5.3).
 - Subdomínio `{slug}.app…` resolve o tenant (`by-slug`); sem subdomínio, vai ao seletor de igreja (F02). Quem chega sem convite e sem conta vê apenas a tela de login (“acesso somente por convite”).
 
@@ -528,7 +531,8 @@ Formato de cada feature: **Objetivo · Regras · Back-end (endpoints, dados, tra
 **Regras**
 - **RN-2.1** Identidade = `auth.users` (e-mail de **login**). Diferença da v1: o login não usa mais `members.email`; os dois e-mails são independentes.
 - **RN-2.2** Senha ≥ 8 caracteres com letra e número (configurado no Supabase Auth); recuperação por e-mail com resposta genérica; limite de tentativas no Auth + `Throttler` da API.
-- **RN-2.3** MFA TOTP **obrigatório** se algum perfil do usuário no tenant ∈ `require_mfa_roles` (D-07): sem `aal2` no JWT → `403 MFA_REQUIRED`.
+- **RN-2.3** MFA TOTP para **os perfis que fazem escrita** (D-07): a API exige `aal2` quando as permissões em vigor da associação na igreja (padrão dos perfis com os ajustes de “Acesso dos perfis”) incluem alguma de escrita: o `write` de qualquer módulo (`role-access.ts`), `catalogs:write`, `users:manage`, `tenant-settings:write` ou `data:export`; senão `403 MFA_REQUIRED`. Pelo padrão exigem MFA: TENANT_ADMIN, TREASURER, SECRETARY, PRESIDENT (reabre mês), EBD_SUPERINTENDENT e EBD_TEACHER (chamada e anotações); o FISCAL, só de consulta, entra sem MFA. Liberar “ver e alterar” para um perfil passa a exigir MFA dele, e tirar toda a escrita dispensa. `GET /me` informa por igreja `mfa: { required, satisfied }`. **Front:** o login só leva a `/two-factor` quem vai ao console da plataforma ou já tem autenticador ativo (confirma o código); quem não tem autenticador escolhe a igreja e, se ela exigir, o `tenantAdminGuard` leva ao cadastro do MFA e depois volta à tela pedida. A lista fixa `require_mfa_roles` deixou de valer (a coluna continua no banco, sem uso) e saiu das configurações da igreja.
+- **RN-2.9** **Tela de configuração do MFA** (`/two-factor`, primeiro acesso): traz um **passo a passo com o Google Authenticator** (instalar, tocar em + e “Ler código QR”, ler o QR de configuração ou digitar a chave, informar o código de 6 dígitos) e o **QR e o link das lojas** — App Store (`https://apps.apple.com/app/google-authenticator/id388497605`) e Google Play (`https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2`). Os QR das lojas são imagens fixas em `frontend/public/mfa/` (a tela não chama serviço externo para gerar QR) e a tela avisa que eles só servem para baixar o aplicativo; outros autenticadores TOTP também funcionam. Depois vêm o QR de configuração, a chave para digitar e o campo do código.
 - **RN-2.4** Usuário com várias associações escolhe a igreja; a última escolha é lembrada. Uma só associação ativa entra direto.
 - **RN-2.5** Associação `SUSPENDED/REMOVED/INVITED` → `403 MEMBERSHIP_INACTIVE`.
 - **RN-2.6** Sessão: *access token* de 1 h, *refresh* rotativo.
@@ -544,10 +548,11 @@ Formato de cada feature: **Objetivo · Regras · Back-end (endpoints, dados, tra
 
 Login, logout, refresh, esqueci/redefinir senha e MFA são chamadas diretas do front ao Supabase Auth (D-17); a API só valida o JWT.
 
-**Front-end** — rotas: `/login`, `/forgot-password`, `/reset-password`, `/accept-invite`, `/mfa/enroll` (QR code + código de verificação), `/mfa/verify`, `/select-church`. Guards: `authGuard` → `tenantGuard` (resolve `/me`) → `mfaGuard` → `permissionGuard`. Interceptor renova a sessão em `401` uma única vez; em `403 MFA_REQUIRED` redireciona ao fluxo de MFA. Estados: carregando, credenciais inválidas (mensagem genérica), conta sem igreja (“acesso somente por convite: peça ao administrador da sua igreja”).
+**Front-end** — rotas: `/login`, `/forgot-password`, `/reset-password`, `/accept-invite`, `/two-factor` (configuração do MFA com tutorial e QR das lojas, RN-2.9, ou verificação do código quando o autenticador já existe), `/select-church`. Guards: `authenticatedGuard` → `enrolledMfaGuard` (quem já ativou o autenticador confirma o código) → `tenantAdminGuard` (resolve `/me` e as permissões; perfil com escrita sem `aal2` vai a `/two-factor` com `returnUrl` da tela pedida, RN-2.3). O console da plataforma usa `mfaGuard` (sempre `aal2`). Interceptor renova a sessão em `401` uma única vez; em `403 MFA_REQUIRED` redireciona ao fluxo de MFA. Estados: carregando, credenciais inválidas (mensagem genérica), conta sem igreja (“acesso somente por convite: peça ao administrador da sua igreja”).
 
 **Aceite**
-- Dado TENANT_ADMIN sem MFA verificado, quando chama qualquer rota de negócio, então `403 MFA_REQUIRED`.
+- Dado TENANT_ADMIN (ou qualquer perfil com escrita) sem MFA verificado, quando chama qualquer rota de negócio, então `403 MFA_REQUIRED`.
+- Dado FISCAL sem ajustes de acesso, com sessão `aal1`, quando consulta, então passa; se a igreja liberar “ver e alterar” a ele, passa a receber `403 MFA_REQUIRED`.
 - Dado token já usado, revogado ou vencido, então a prévia informa o estado e o aceite devolve `410 INVITATION_EXPIRED`; dado e-mail de outra conta, `403 INVITATION_EMAIL_MISMATCH`.
 - Dado visitante sem convite, quando tenta criar conta pelo Supabase Auth diretamente, então é recusado (`enable_signup = false`).
 - Dado usuário com TENANT_ADMIN + TREASURER, então `/me` lista os dois perfis e a união das permissões.
@@ -577,7 +582,7 @@ Login, logout, refresh, esqueci/redefinir senha e MFA são chamadas diretas do f
 - **RN-4.1** Convite: e-mail + ≥ 1 perfil + membro opcional; **gera um link de uso único** (token com hash no banco), válido por 7 dias; no máximo 1 convite pendente por e-mail e tenant. O link é exibido **uma única vez** para quem emitiu, que o copia e entrega. Perdeu o link: reenviar gera token novo e invalida o anterior. *TO DO (F20): enviar o link também por e-mail.*
 - **RN-4.2** Aceitar o convite cria a associação; perfis do convite viram `membership_roles`.
 - **RN-4.3** Alterar perfis substitui o conjunto (a API calcula a diferença, grava e audita antes/depois). Aplicam-se RN-5.2 a RN-5.4: o TENANT_ADMIN pode mudar os próprios perfis se houver outro TENANT_ADMIN ativo, mas nunca a própria situação.
-- **RN-4.4** Conceder TENANT_ADMIN ou TREASURER a quem não tem MFA ativo é permitido; o usuário será levado a configurar MFA no próximo acesso (RN-2.3).
+- **RN-4.4** Conceder um perfil com escrita a quem não tem MFA ativo é permitido; o usuário será levado a configurar MFA no próximo acesso (RN-2.3).
 - **RN-4.5** Remover (`REMOVED`) ou suspender não apaga histórico; a auditoria mantém o autor.
 - **RN-4.6** Um membro só pode estar vinculado a uma associação ativa.
 
@@ -1070,13 +1075,14 @@ Auditoria: `DOCUMENT_UPLOADED`, `DOCUMENT_REMOVED`, `MINUTE_CREATED`, `MINUTE_UP
 
 **Objetivo:** organizar classes, alunos, aulas e chamada da EBD, com acompanhamento de frequência e anotações pastorais. **Fase 1 (pronta):** períodos, classes, professores, alunos, matrículas, aulas, chamada, frequência, alertas de faltas e anotações. **Fase 2 (pendente, §14):** promoção em lote, relatório PDF, resumo semanal de faltas por e-mail e material de apoio das aulas.
 
-**Modelo:** `ebd_periods` (`PLANNED → ACTIVE → CLOSED`, reabrível), `ebd_classes` (`AGE` com faixa etária ou `SPECIAL`, ex.: novos convertidos; ativa/inativa), `ebd_class_teachers` (associações ativas), `ebd_students` (membro ou visitante; responsável e consentimento), `ebd_enrollments` (`ACTIVE`, `TRANSFERRED`, `WITHDRAWN`, `COMPLETED`; datas de entrada e saída), `ebd_lessons` (`PLANNED`, `HELD`, `CANCELLED`; conteúdo, quem ensinou, visitantes, `version`), `ebd_attendance` (`PRESENT`, `ABSENT`, `JUSTIFIED`), `ebd_notes` (tipos `GENERAL`, `PASTORAL`, `FOLLOW_UP`, `MILESTONE`). `DELETE` físico proibido em todas [DB]; FKs compostas por igreja.
+**Modelo:** `ebd_periods` (`PLANNED → ACTIVE → CLOSED`, reabrível), `ebd_classes` (`AGE` com faixa etária ou `SPECIAL`, ex.: novos convertidos; ativa/inativa), `ebd_class_teachers` (professor = **membro** da igreja, `TEACHER` ou `ASSISTANT`; não precisa ter acesso ao sistema), `ebd_students` (`kind`: `MEMBER` automático para todo membro, `VISITOR` ou `CHILD`; responsável e consentimento da criança), `ebd_enrollments` (`ACTIVE`, `TRANSFERRED`, `WITHDRAWN`, `COMPLETED`; datas de entrada e saída; comentário da saída), `ebd_lessons` (`PLANNED`, `HELD`, `CANCELLED`; conteúdo, quem ensinou — membro, `taught_by_member_id` —, visitantes, `version`), `ebd_attendance` (`PRESENT`, `ABSENT`, `JUSTIFIED`), `ebd_notes` (tipos `GENERAL` Geral, `PASTORAL` Pastoral, `PEDAGOGICAL` Pedagógico, `FOLLOW_UP` Acompanhamento, `MILESTONE` Marco). `DELETE` físico proibido em todas [DB]; FKs compostas por igreja.
 
 **Regras**
-- **RN-24.1** **Quem vê:** quem tem `ebd:read` vê todas as classes, **exceto o EBD_TEACHER**, que vê só as classes em que está atribuído (inclusive alunos, aulas, alertas e evolução). Fora do alcance, a API responde `404` (nunca `403`). O recorte vale mesmo se a igreja ampliar o acesso do professor (§5.3).
+- **RN-24.1** **Quem vê:** quem tem `ebd:read` vê todas as classes, **exceto o EBD_TEACHER**, que vê só as classes em que **o membro vinculado ao acesso dele** (`tenant_memberships.member_id`, em Usuários e convites) é professor (inclusive alunos, aulas, alertas e evolução); acesso de professor sem cadastro de membro vinculado não vê classe nenhuma. Fora do alcance, a API responde `404` (nunca `403`). O recorte vale mesmo se a igreja ampliar o acesso do professor (§5.3).
 - **RN-24.2** **Períodos:** nome único na igreja; iniciar (`PLANNED → ACTIVE`); encerrar conclui as matrículas ativas (`COMPLETED`, saída no fim do período); reabrir exige motivo e devolve as matrículas a `ACTIVE`. Período encerrado bloqueia aulas, chamada e matrículas (`409 EBD_PERIOD_CLOSED`) [DB]. Mudar datas deixando aulas de fora → `422 EBD_LESSON_OUT_OF_PERIOD`.
-- **RN-24.3** **Matrícula:** um aluno, uma classe por período (`409 EBD_ALREADY_ENROLLED`); data dentro do período. **Mudança de classe só por idade ou em classe especial:** classe `AGE` confere a idade **na data** da matrícula ou transferência (limites inclusivos; sem nascimento → `422 EBD_AGE_UNKNOWN`; fora da faixa → `422 EBD_AGE_OUT_OF_RANGE`); colocar ou tirar aluno de classe `SPECIAL` é só do **EBD_SUPERINTENDENT** (`403 EBD_SUPERINTENDENT_REQUIRED`). Transferir encerra a matrícula antiga (`TRANSFERRED`) e abre outra na classe destino.
-- **RN-24.4** **Aluno menor de 18 anos** (visitante ou criança) exige responsável (nome e telefone, ou membro responsável) **e** consentimento registrado (`guardian_consent_at`) — LGPD art. 14 → senão `422 EBD_GUARDIAN_REQUIRED`. Aluno membro usa os dados do cadastro de membro (sem cópia). O mesmo membro não vira aluno duas vezes (`409 EBD_STUDENT_EXISTS`).
+- **RN-24.3** **Matrícula:** um aluno, uma classe por período (`409 EBD_ALREADY_ENROLLED`); data dentro do período. **Mudança de classe só por idade ou em classe especial:** classe `AGE` confere a idade **na data** da matrícula ou transferência (limites inclusivos; sem nascimento → `422 EBD_AGE_UNKNOWN`; fora da faixa → `422 EBD_AGE_OUT_OF_RANGE`); colocar ou tirar aluno de classe `SPECIAL` é só do **EBD_SUPERINTENDENT** (`403 EBD_SUPERINTENDENT_REQUIRED`). Transferir encerra a matrícula antiga (`TRANSFERRED`) e abre outra na classe destino. **Registrar saída** (`WITHDRAWN`) pede a data e aceita um **comentário** opcional (até 500 caracteres, ex.: o motivo), gravado em `ebd_enrollments.left_note`, mostrado na classe e no histórico do aluno e levado à auditoria `EBD_WITHDRAWN`.
+- **RN-24.4** **Alunos** (decisão de 04/12/2026). **Todo membro é aluno:** cada membro não excluído tem o seu registro `MEMBER`, criado com o membro (gatilho no banco) — não há cadastro de membro como aluno (`POST /ebd/students` com `memberId` → `400`). O aluno membro usa nome, nascimento e telefone do cadastro de membros (sem cópia); membro inativo é aluno inativo (não matricula: `422 EBD_STUDENT_INACTIVE`) e membro excluído sai da lista. Nele a EBD muda só situação e observações (os dados pessoais seguem RN-24.5). **“Novo aluno” cadastra só quem não é membro, em dois tipos separados:** **criança** (`CHILD`) — menor de 12 anos no cadastro, nascimento obrigatório (`422 EBD_CHILD_BIRTH_REQUIRED`; 12 anos ou mais → `422 EBD_CHILD_TOO_OLD`), responsável (nome e telefone, ou membro responsável) **e** consentimento registrado (`guardian_consent_at`, LGPD art. 14) → senão `422 EBD_GUARDIAN_REQUIRED`; **visitante** (`VISITOR`) — 12 anos ou mais, nascimento opcional, sem responsável (menor de 12 → `422 EBD_VISITOR_IS_CHILD`). A idade decide o tipo no cadastro e quando o tipo muda: a criança que faz 12 anos continua criança até alguém mudar o tipo.
+- **RN-24.10** **Professor é membro** (decisão de 04/12/2026): a classe recebe professores e auxiliares entre os **membros ativos** da igreja, com ou sem acesso ao sistema (`422 INVALID_REFERENCE` fora disso). Para ver a classe e fazer a chamada, o membro precisa de um acesso com o perfil EBD_TEACHER **vinculado ao cadastro de membro**. A aula registra quem ensinou como membro; o padrão é o membro vinculado a quem registra.
 - **RN-24.5** **Edição do membro pela EBD** (`ebd:edit-member`): nome, nascimento, sexo, telefone e e-mail, **somente de membros que são alunos da EBD** (decisão de 04/12/2026). Aluno sem membro vinculado → `422 EBD_STUDENT_NOT_MEMBER`; outros campos do membro → `400`. Auditado como `MEMBER_UPDATED` com `source: "ebd"`.
 - **RN-24.6** **Aulas:** uma por classe e data (`409 EBD_LESSON_DUPLICATE`); data dentro do período; marcar como realizada (`hold`) só aula planejada e não futura (salvo `allowFutureDates`); cancelar exige motivo e tira a aula das contas. Data de aula realizada ou cancelada não muda.
 - **RN-24.7** **Chamada:** só em aula realizada (`422 EBD_LESSON_NOT_HELD`) e só de quem estava matriculado na classe **na data da aula** (`422 EBD_STUDENT_NOT_ENROLLED`). A tela começa sem marcação; **finalizar** registra quem não foi marcado como **falta**. Corrigir chamada finalizada é permitido e auditado com antes/depois por aluno. Visitantes sem cadastro entram só como contagem.
@@ -1092,7 +1098,8 @@ Auditoria: `DOCUMENT_UPLOADED`, `DOCUMENT_REMOVED`, `MINUTE_CREATED`, `MINUTE_UP
 | POST / PUT | `/ebd/classes[/:id]` · `PUT /ebd/classes/:id/teachers` · `GET /ebd/teacher-options` | `ebd:manage` |
 | GET | `/ebd/classes/:id/summary` · `/ebd/students/:id/progress` · `/ebd/alerts/absences` | `ebd:report` |
 | GET | `/ebd/students` · `/ebd/students/:id` | `ebd:read` |
-| POST / PUT | `/ebd/students[/:id]` | `ebd:manage` |
+| GET | `/ebd/students?kind=MEMBER\|VISITOR\|CHILD` | `ebd:read` |
+| POST / PUT | `/ebd/students[/:id]` (POST só `VISITOR` ou `CHILD`) | `ebd:manage` |
 | GET | `/ebd/members/lookup?q` | `ebd:lookup-members` |
 | GET / PUT | `/ebd/students/:id/member` | `ebd:edit-member` |
 | POST | `/ebd/enrollments` · `/ebd/enrollments/:id/{transfer,withdraw}` | `ebd:manage` |
@@ -1104,7 +1111,7 @@ Auditoria: `DOCUMENT_UPLOADED`, `DOCUMENT_REMOVED`, `MINUTE_CREATED`, `MINUTE_UP
 
 Auditoria: `EBD_PERIOD_CREATED/UPDATED/CLOSED/REOPENED`, `EBD_CLASS_CREATED/UPDATED`, `EBD_TEACHER_ASSIGNED/REMOVED`, `EBD_STUDENT_CREATED/UPDATED`, `EBD_ENROLLED`, `EBD_TRANSFERRED`, `EBD_WITHDRAWN`, `EBD_LESSON_CREATED/UPDATED/HELD/CANCELLED`, `EBD_ATTENDANCE_RECORDED/CLOSED/CORRECTED`, `EBD_SETTINGS_UPDATED`, `EBD_NOTE_CREATED/UPDATED/REMOVED/READ`.
 
-**Front-end** — `/ebd` (“Escola Bíblica”): visão das classes do período (alunos, próxima aula, alertas; “minhas classes” para o professor); página da classe (alunos, aulas, frequência, professores); página da aula com a chamada; página do aluno (dados, responsável, matrícula, evolução, anotações e o bloco “Cadastro do membro” para quem tem `ebd:edit-member`); alertas de faltas; ajustes. Quem só tem perfis da EBD entra direto nela e vê só ela no menu. O Secretário (padrão) consulta sem ações de escrita.
+**Front-end** — `/ebd` (“Escola Bíblica”): visão das classes do período (alunos, próxima aula, alertas; “minhas classes” para o professor); aba **Alunos** com filtro por tipo (Todos, Membros, Visitantes, Crianças) e os botões **Novo visitante** e **Nova criança**; página da classe (alunos, aulas, frequência, professores escolhidos entre os membros, com busca e a indicação “sem acesso ao sistema”); página da aula com a chamada; página do aluno (dados, responsável, matrícula, evolução, anotações e o bloco “Cadastro do membro” para quem tem `ebd:edit-member`); alertas de faltas; ajustes. Quem só tem perfis da EBD entra direto nela e vê só ela no menu. O Secretário (padrão) consulta sem ações de escrita.
 
 **Aceite**
 - Dado professor da classe Juvenis, então ele não vê a classe Adultos nem os alunos dela (`404`).
@@ -1197,7 +1204,7 @@ Auditoria: `EBD_PERIOD_CREATED/UPDATED/CLOSED/REOPENED`, `EBD_CLASS_CREATED/UPDA
 | Integração (API + banco real) | Cada caso de uso numa transação, RLS ativa, traduções de erro do banco | **Implementado:** `test/helpers/api-harness.cjs` sobe a API real (`dist/`) sobre um banco descartável em memória (PGlite) com **todas** as migrations de `supabase/migrations/` e um Supabase falso local (JWKS, login por senha, Auth admin, Storage). Cada pool conecta com o role da sua URL (`ibg_api`, `ibg_platform` ou dono). `test/helpers/seed.cjs` cria pela API os dados de todos os módulos. Suítes: `contributions-void`, `platform-db`, `ebd-member-edit` e as de isolamento |
 | Isolamento entre tenants | §4.4 | **Implementado:** `test/isolation.test.cjs` (tabelas lidas do catálogo, rotas lidas dos controllers, ids de B pedidos por A, referência cruzada, `ibg_platform` sem tabelas de negócio). Obrigatória; bloqueia o merge |
 | Contrato | OpenAPI gerado = cliente commitado | CI |
-| E2E (Playwright) | **Implementado** (`frontend/e2e/*.e2e.ts`, `npm run e2e` no front, após `npm run build` no back): menu e telas de cada um dos 7 perfis, inclusive URL digitada sem permissão; URL de outra igreja negada; seletor de igreja; acesso por igreja (§5.3) mudando o menu; contribuição com aviso de duplicidade e cancelamento com motivo; despesa; conta a pagar paga com comprovante e estornada; relatório mensal; fechar e reabrir o mês; convite e aceite; pedido de cancelamento visto pela plataforma; exportação; atas (busca, envio, leitura); EBD (chamada do professor, Secretário só lê, superintendente altera só aluno); membros; contribuintes do ano; perfil e foto; sair | Playwright + `backend/test/e2e-server.cjs` (API real, banco em memória, Supabase falso, portas 3999/54399; front na configuração `e2e`, porta 4300). Nenhum serviço externo |
+| E2E (Playwright) | **Implementado** (`frontend/e2e/*.e2e.ts`, `npm run e2e` no front, após `npm run build` no back): menu e telas de cada um dos 7 perfis, inclusive URL digitada sem permissão; URL de outra igreja negada; seletor de igreja; acesso por igreja (§5.3) mudando o menu; contribuição com aviso de duplicidade e cancelamento com motivo; despesa; conta a pagar paga com comprovante e estornada; relatório mensal; fechar e reabrir o mês; convite e aceite; pedido de cancelamento visto pela plataforma; exportação; primeiro acesso com cadastro do MFA (tutorial, QR das lojas, código errado e certo); atas (busca, envio, leitura); EBD (chamada do professor, Secretário só lê, superintendente altera só aluno); membros; contribuintes do ano; perfil e foto; sair | Playwright + `backend/test/e2e-server.cjs` (API real, banco em memória, Supabase falso, portas 3999/54399; front na configuração `e2e`, porta 4300). Nenhum serviço externo |
 | Homologação | Os 12 cenários do Apêndice F, ajustados às decisões do §1, executados em staging com dados migrados | Roteiro manual + automação parcial |
 | Carga | 50 usuários simultâneos no painel e listagens com 1 M de linhas financeiras | k6 |
 
@@ -1261,7 +1268,7 @@ Auditoria: `EBD_PERIOD_CREATED/UPDATED/CLOSED/REOPENED`, `EBD_CLASS_CREATED/UPDA
 | 15 | F23 fase B: aprovação do envio das atas à IA (Anthropic) e amostra real de atas | Produto/Jurídico | F23 fase B |
 | 16 | Rotina de cancelamento de igreja a partir do pedido (mudar status, retenção e anonimização) | Produto | F21 (RN-21.8) |
 | 17 | Anexos em contribuições (RN-8.1): a API ainda recusa (`attachmentIds` com máximo 0) | Produto | F08 |
-| 18 | Aplicar em banco de desenvolvimento descartável as migrations `20261203190000`, `…200000`, `…210000` e `20261204120000` antes do deploy (testadas em PGlite com todas as migrations) | Dev | Deploy |
+| 18 | Aplicar em banco de desenvolvimento descartável as migrations `20261203190000`, `…200000`, `…210000`, `20261204120000`, `20261204130000`, `20261204140000` e `20261204150000` antes do deploy (testadas em PGlite com todas as migrations) | Dev | Deploy |
 
 ---
 
@@ -1312,8 +1319,8 @@ Erro (mês fechado):
 | Roles `ibg_api` e `ibg_platform` (senhas, pooler), `enable_signup = false` e criação de usuário pela API admin do Auth em Supabase hospedado | **Não testados** (ensaiar em staging) |
 | Endpoints, telas e regras das features | **Implementados** no back-end (`backend/src/modules`) e no front-end (`frontend/src/app/modules`) até F21, F23 fase A e F24 fase 1; F20 (e-mail) e F22 pendentes. Cobertura por cenário em `docs/testes/` |
 | Todas as migrations (fundação + incrementais) aplicadas em banco vazio | **Executadas** em PGlite (Postgres em memória) com *stubs* de `auth` e `storage`, pela suíte de isolamento (§11) |
-| API real sobre o banco completo (RLS ativa, roles `ibg_api` e `ibg_platform`) | **Executada** pelas suítes de integração e isolamento (§11): 133 testes do back passando em 04/12/2026 |
-| E2E (Playwright) | **Executado**: 33 fluxos passando em 04/12/2026 (§11). Correções que a bateria revelou: anular contribuição falhava no banco (`contributions_void_ck`: faltava gravar `voided_at`/`voided_by`); o console da plataforma usava a conexão `ibg_api` e não conseguia executar `v2_platform_*` (criado o `PlatformDb`, §4.3) |
+| API real sobre o banco completo (RLS ativa, roles `ibg_api` e `ibg_platform`) | **Executada** pelas suítes de integração e isolamento (§11): 139 testes do back passando em 04/12/2026 |
+| E2E (Playwright) | **Executado**: 36 fluxos passando em 04/12/2026 (§11). Correções que a bateria revelou: anular contribuição falhava no banco (`contributions_void_ck`: faltava gravar `voided_at`/`voided_by`); o console da plataforma usava a conexão `ibg_api` e não conseguia executar `v2_platform_*` (criado o `PlatformDb`, §4.3) |
 
 
 ## Apêndice C — Visão, princípios e decisões de arquitetura
@@ -1573,7 +1580,7 @@ Todas têm **padrão assumido** (§1) e seguem valendo até resposta contrária;
 | 9 | Resumo “Pix × demais” | Detalhar por `kind` e manter a linha de paridade | D-06 |
 | 10 | Exclusão de membros com histórico | Sempre lógica; anonimização por pedido LGPD | Apêndice D |
 | 11 | Snapshot das flags no lançamento | Sim | RN-8.8 |
-| 12 | MFA para TENANT_ADMIN/TREASURER (e ADMIN global) | Obrigatório | D-07 |
+| 12 | MFA para os perfis que fazem escrita (e ADMIN global) | Obrigatório | D-07 |
 | 13 | Modelo de preço e planos | Definir antes da fase de cobrança | F22 |
 | 14 | Como a v1 gravou `contributions.date` | `LOCAL` até confirmar pela query G.2 | D-08 |
 | 15 | Quem é “contribuinte” | Pelo tipo **atual** do lançamento (limitação conhecida) | D-18 |

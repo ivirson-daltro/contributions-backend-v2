@@ -18,7 +18,6 @@ export const tenantSettingsSchema = z
     requirePaymentReceipt: z.boolean().optional(),
     attachmentMaxMb: z.number().int().min(1).max(25).optional(),
     attachmentMaxFiles: z.number().int().min(1).max(20).optional(),
-    requireMfaRoles: z.array(z.enum(["TENANT_ADMIN", "TREASURER"])).optional(),
     cascadeReopen: z.boolean().optional(),
   })
   .strict();

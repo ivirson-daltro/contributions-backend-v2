@@ -17,7 +17,7 @@ import { createHash } from "node:crypto";
 import { SupabaseClient } from "@supabase/supabase-js";
 import { Kysely, sql } from "kysely";
 import { AuthenticatedUser } from "../../common/auth/authenticated-user";
-import { overridesFromRows, resolvePermissions } from "../../common/authorization/role-access";
+import { overridesFromRows, requiresMfa, resolvePermissions } from "../../common/authorization/role-access";
 import { DATABASE, Database } from "../../common/database/database.module";
 import { AcceptInvitationDto } from "./auth.dto";
 import { SUPABASE_ADMIN } from "./auth.tokens";
@@ -72,7 +72,6 @@ interface TenantSettingsRow {
   payable_alert_days: number;
   attachment_max_mb: number;
   attachment_max_files: number;
-  require_mfa_roles: string[];
   cascade_reopen: boolean;
 }
 
@@ -166,7 +165,7 @@ export class AuthService {
         select t.status, t.timezone, ts.week_starts_on, ts.allow_future_dates,
                ts.payable_window_days, ts.payable_alert_days,
                ts.attachment_max_mb, ts.attachment_max_files,
-               ts.require_mfa_roles, ts.cascade_reopen
+               ts.cascade_reopen
           from tenants t
           join tenant_settings ts on ts.tenant_id = t.id
          where t.id = ${tenantId}::uuid
@@ -175,10 +174,6 @@ export class AuthService {
       },
     );
     if (!tenant) throw new NotFoundException({ code: "NOT_FOUND" });
-
-    const mfaRequired = membership.roles.some((role) =>
-      tenant.require_mfa_roles.includes(role),
-    );
 
     return {
       ...response,
@@ -193,11 +188,10 @@ export class AuthService {
           payableAlertDays: tenant.payable_alert_days,
           attachmentMaxMb: tenant.attachment_max_mb,
           attachmentMaxFiles: tenant.attachment_max_files,
-          requireMfaRoles: tenant.require_mfa_roles,
           cascadeReopen: tenant.cascade_reopen,
         },
       },
-      mfa: { required: mfaRequired, satisfied: user.aal === "aal2" },
+      mfa: membership.mfa,
     };
   }
 
@@ -311,8 +305,8 @@ export class AuthService {
       userId,
       membership.tenantId,
       async (trx) => {
-        const result = await sql<Pick<TenantSettingsRow, "require_mfa_roles">>`
-          select require_mfa_roles
+        const result = await sql<{ tenant_id: string }>`
+          select tenant_id
             from tenant_settings
            where tenant_id = ${membership.tenantId}::uuid
         `.execute(trx);
@@ -320,22 +314,19 @@ export class AuthService {
           select role, module, level from tenant_role_access
            where tenant_id = ${membership.tenantId}::uuid
         `.execute(trx);
-        return result.rows[0] ? { ...result.rows[0], roleAccess: overridesFromRows(access.rows) } : undefined;
+        return result.rows[0] ? { roleAccess: overridesFromRows(access.rows) } : undefined;
       },
     );
     if (!settings) {
       throw new InternalServerErrorException({ code: "INTERNAL" });
     }
 
+    const permissions = resolvePermissions(membership.roles, settings.roleAccess);
     return {
       ...membership,
-      permissions: resolvePermissions(membership.roles, settings.roleAccess),
-      mfa: {
-        required: membership.roles.some((role) =>
-          settings.require_mfa_roles.includes(role),
-        ),
-        satisfied: aal === "aal2",
-      },
+      permissions,
+      // MFA para quem tem alguma permissão de escrita nesta igreja
+      mfa: { required: requiresMfa(permissions), satisfied: aal === "aal2" },
     };
   }
 

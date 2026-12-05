@@ -33,10 +33,8 @@ export class MfaGuard implements CanActivate {
     const user = context
       .switchToHttp()
       .getRequest<AuthenticatedRequest>().authenticatedUser;
-    const required = tenant.roles.some((role) =>
-      tenant.requireMfaRoles.includes(role),
-    );
-    if (required && user?.aal !== "aal2") {
+    // MFA para quem pode alterar algo nesta igreja (permissões em vigor, com os ajustes de acesso)
+    if (tenant.mfaRequired && user?.aal !== "aal2") {
       throw new ForbiddenException({ code: "MFA_REQUIRED" });
     }
     return true;

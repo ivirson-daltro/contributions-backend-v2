@@ -77,6 +77,31 @@ async function startFakeSupabase() {
     }
     if (path === "/auth/v1/logout") return send(204, {});
     if (path === "/auth/v1/factors" && method === "GET") return send(200, []);
+    // ---- MFA (TOTP): cadastrar, desafiar e verificar. O código aceito é sempre FAKE_TOTP_CODE.
+    if (path === "/auth/v1/factors" && method === "POST") {
+      const user = await userFromBearer();
+      if (!user) return send(401, { message: "invalid JWT" });
+      const input = json(body);
+      user.factor = { id: `factor-${crypto.randomUUID()}`, status: "unverified", friendlyName: input.friendly_name ?? "app" };
+      return send(200, {
+        id: user.factor.id, type: "totp", friendly_name: user.factor.friendlyName,
+        totp: { qr_code: FAKE_TOTP_QR, secret: FAKE_TOTP_SECRET, uri: `otpauth://totp/Eklesis:${user.email}?secret=${FAKE_TOTP_SECRET}` },
+      });
+    }
+    let factorRoute;
+    if ((factorRoute = /^\/auth\/v1\/factors\/([^/]+)\/(challenge|verify)$/.exec(path)) && method === "POST") {
+      const user = await userFromBearer();
+      if (!user || user.factor?.id !== factorRoute[1]) return send(404, { code: "mfa_factor_not_found", message: "Factor not found" });
+      if (factorRoute[2] === "challenge") {
+        return send(200, { id: crypto.randomUUID(), type: "totp", expires_at: Math.floor(Date.now() / 1000) + 300 });
+      }
+      if (json(body).code !== FAKE_TOTP_CODE) {
+        return send(422, { code: "mfa_verification_failed", error_code: "mfa_verification_failed", msg: "Invalid TOTP code entered", message: "Invalid TOTP code entered" });
+      }
+      user.factor.status = "verified";
+      user.aal = "aal2";
+      return send(200, await session(user));
+    }
     if (path === "/auth/v1/admin/users" && method === "POST") {
       const input = json(body);
       const user = addUser({ email: input.email, password: input.password ?? crypto.randomUUID(), displayName: input.user_metadata?.display_name });
@@ -177,8 +202,10 @@ async function startFakeSupabase() {
     };
   }
 
+  /** aal "aal1": conta ainda sem autenticador (vai para a tela de configurar o MFA) */
   function addUser({ id = crypto.randomUUID(), email, password = "Senha123", displayName = null, aal = "aal2" }) {
-    const user = { id, email: String(email).toLowerCase(), password, displayName, aal };
+    const factor = aal === "aal2" ? { id: `factor-${id}`, status: "verified", friendlyName: "app" } : null;
+    const user = { id, email: String(email).toLowerCase(), password, displayName, aal, factor };
     users.set(id, user);
     return user;
   }
@@ -192,7 +219,8 @@ async function startFakeSupabase() {
       email_confirmed_at: "2026-01-01T00:00:00Z",
       user_metadata: { display_name: user.displayName },
       app_metadata: { provider: "email" },
-      factors: user.aal === "aal2" ? [{ id: `factor-${user.id}`, factor_type: "totp", status: "verified", friendly_name: "app" }] : [],
+      factors: user.factor ? [{ id: user.factor.id, factor_type: "totp", status: user.factor.status, friendly_name: user.factor.friendlyName,
+        created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" }] : [],
       created_at: "2026-01-01T00:00:00Z",
     };
   }
@@ -400,6 +428,10 @@ function listRoutes(app) {
 // ------------------------------------------------------------------ cenário base: duas igrejas
 const ROLES = ["TENANT_ADMIN", "TREASURER", "SECRETARY", "FISCAL", "PRESIDENT", "EBD_SUPERINTENDENT", "EBD_TEACHER"];
 
+const FAKE_TOTP_CODE = "123456";
+const FAKE_TOTP_SECRET = "JBSWY3DPEHPK3PXP";
+const FAKE_TOTP_QR = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="white"/><rect x="2" y="2" width="6" height="6"/></svg>';
+
 async function startHarness(options = {}) {
   const db = await fullDb();
   const supabase = await startFakeSupabase();
@@ -411,8 +443,6 @@ async function startHarness(options = {}) {
       [id, `igreja-${key.toLowerCase()}`, `Igreja ${key}`],
     );
     await db.query(`select v2_seed_tenant_defaults($1)`, [id]);
-    // MFA desligado por padrão nas igrejas de teste; os cenários de MFA ligam quando precisam
-    await db.query(`update tenant_settings set require_mfa_roles = '{}' where tenant_id = $1`, [id]);
     tenants[key] = { id, key, users: {} };
     for (const role of ROLES) {
       const email = `${role.toLowerCase()}.${key.toLowerCase()}@example.test`;

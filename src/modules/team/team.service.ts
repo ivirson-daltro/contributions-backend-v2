@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable, NotFoundException, ConflictException } 
 import { Kysely, sql } from "kysely";
 import { createHash, randomBytes } from "node:crypto";
 import { AuditService } from "../../common/audit/audit.service";
+import { mfaRoles, overridesFromRows } from "../../common/authorization/role-access";
 import { Database, TenantTransactions } from "../../common/database/database.module";
 import { CreateInvitationDto, LinkMemberDto, UpdateRolesDto, UpdateStatusDto } from "./team.dto";
 
@@ -112,13 +113,14 @@ export class TeamService {
     return this.transactions.withTenantTx({ tenantId, userId }, async (trx) => {
       const users = await this.users(trx, tenantId, userId);
       const invitations = await this.invitations(trx, tenantId);
-      const settings = await sql<{ require_mfa_roles: string[] }>`
-        select require_mfa_roles from tenant_settings where tenant_id = ${tenantId}::uuid
+      const access = await sql<{ role: string; module: string; level: string }>`
+        select role, module, level from tenant_role_access where tenant_id = ${tenantId}::uuid
       `.execute(trx);
       return {
         users,
         invitations,
-        requireMfaRoles: settings.rows[0]?.require_mfa_roles ?? [],
+        // perfis com alguma permissão de escrita nesta igreja
+        requireMfaRoles: mfaRoles(overridesFromRows(access.rows)),
         invitationTtlDays: INVITATION_TTL_DAYS,
       };
     });

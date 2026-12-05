@@ -15,8 +15,8 @@ Rotas: `GET/PUT /tenant`, `GET/PUT /tenant/settings`, `GET/PUT /tenant/logo`, `P
 | CT-IGR-003 | P0 | RN-1.7 | SQL como `ibg_api`: `update tenants set status/slug` | Negado (sem privilégio de coluna) | DB | ✅ `etl/tests` (35_assert_platform) |
 | CT-IGR-004 | P1 | RN-1.4 | `timezone` inválido (`Mars/Base`) | `400 VALIDATION_ERROR`; o fuso anterior continua | API | — |
 | CT-IGR-005 | P1 | COD | `PUT /tenant/settings` com `payableWindowDays` 61, `payableAlertDays` 31, `attachmentMaxMb` 0 ou 26, `weekStartsOn` 7 | `400 VALIDATION_ERROR` | API | — |
-| CT-IGR-006 | P1 | COD | `PUT /tenant/settings` válido (inclui `requirePaymentReceipt`, `allowFutureDates`, `cascadeReopen`, `requireMfaRoles`) | `200`; auditoria `TENANT_SETTINGS_UPDATED`; a próxima requisição já usa o valor novo | API | — |
-| CT-IGR-007 | P0 | D-07 | `ADMIN_A` remove `TENANT_ADMIN` de `requireMfaRoles` e depois o recoloca | Na volta, `ADMIN_A` sem `aal2` recebe `403 MFA_REQUIRED` | API | — |
+| CT-IGR-006 | P1 | COD | `PUT /tenant/settings` válido (inclui `requirePaymentReceipt`, `allowFutureDates`, `cascadeReopen`) | `200`; auditoria `TENANT_SETTINGS_UPDATED`; a próxima requisição já usa o valor novo | API | — |
+| CT-IGR-007 | P1 | RN-2.3 | `PUT /tenant/settings` com `requireMfaRoles` | `400` (o MFA segue o acesso dos perfis; a lista fixa saiu das configurações); `GET /tenant/settings` não traz mais o campo | API | ✅ `mfa.test.cjs` |
 | CT-IGR-008 | P1 | COD | Logo: envio de PNG/JPEG/WebP até 2 MB, por tema (claro/escuro) | `200`; a do outro tema é preservada; `GET /tenant/logo` devolve a do tema pedido e cai na clara se não houver escura | API | ✅ `settings` |
 | CT-IGR-009 | P1 | COD | Logo: arquivo que não é imagem, acima de 2 MB, ou falha do Storage | `400 VALIDATION_ERROR` / `500 LOGO_STORAGE_ERROR`; nenhum objeto órfão | API | ✅ `settings` |
 | CT-IGR-010 | P0 | RN-1.5 | `GET /tenant/export` | Planilha com uma aba por entidade, **só da igreja da requisição**; auditoria `TENANT_EXPORT_REQUESTED` | API | ✅ `tenant-export` |
@@ -102,7 +102,7 @@ Rotas (`users:manage`, só TENANT_ADMIN): `GET /team`, `POST /team/invitations`,
 | CT-EQP-021 | P1 | RN-4.6 | Vincular membro a um acesso (`PUT /team/users/:id/member`) já vinculado a outro acesso ativo | `409 MEMBER_ALREADY_LINKED` | API | ✅ `team` |
 | CT-EQP-022 | P1 | COD | Vincular membro inexistente ou excluído | `404 MEMBER_NOT_FOUND` | API | — |
 | CT-EQP-023 | P0 | §4.4 | `ADMIN_A` altera perfis/situação de usuário da igreja B | `404 USER_NOT_FOUND` | API | — |
-| CT-EQP-024 | P1 | RN-4.4 | Dar TENANT_ADMIN/TREASURER a quem não tem MFA | `200`; no próximo acesso a pessoa é levada a configurar MFA | API/E2E | — |
+| CT-EQP-024 | P1 | RN-4.4 | Dar um perfil com escrita a quem não tem MFA | `200`; no próximo acesso à igreja a pessoa é levada a configurar MFA | API/E2E | ◐ `mfa.e2e.ts` (tesoureiro sem autenticador) |
 | CT-EQP-025 | P1 | COD | Perfis EBD (`EBD_SUPERINTENDENT`, `EBD_TEACHER`) em convite e troca de perfis | Aceitos (constraint `membership_roles_role_check` atualizada) | API | — |
 | CT-EQP-026 | P1 | COD | Front: o próprio admin abre "Editar meus perfis" sendo o único admin | Caixa de TENANT_ADMIN travada com dica; ao deixar de ser admin (havendo outro), a tela vai para a página inicial da igreja | FE | ✅ `team` specs |
 

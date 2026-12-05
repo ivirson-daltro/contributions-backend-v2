@@ -27,10 +27,6 @@ interface MembershipContextRow {
   roles: string[];
 }
 
-interface TenantSettingsRow {
-  require_mfa_roles: string[];
-}
-
 const tenantIdPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -115,15 +111,15 @@ export class TenantGuard implements CanActivate {
     const settings = await this.transactions.withTenantTx(
       { tenantId, userId: user.userId },
       async (transaction) => {
-        const result = await sql<TenantSettingsRow>`
-          select require_mfa_roles from tenant_settings
+        const result = await sql<{ tenant_id: string }>`
+          select tenant_id from tenant_settings
            where tenant_id = ${tenantId}::uuid
         `.execute(transaction);
         const access = await sql<{ role: string; module: string; level: string }>`
           select role, module, level from tenant_role_access
            where tenant_id = ${tenantId}::uuid
         `.execute(transaction);
-        return result.rows[0] ? { ...result.rows[0], roleAccess: overridesFromRows(access.rows) } : undefined;
+        return result.rows[0] ? { roleAccess: overridesFromRows(access.rows) } : undefined;
       },
     );
     if (!settings) throw new ServiceUnavailableException({ code: "INTERNAL" });
@@ -136,7 +132,6 @@ export class TenantGuard implements CanActivate {
       roles: membership.roles,
       tenantStatus: membership.tenant_status,
       timezone: membership.timezone,
-      requireMfaRoles: settings.require_mfa_roles,
       roleAccess: settings.roleAccess,
     });
     request.requestId = this.tenantContext.current()?.requestId;

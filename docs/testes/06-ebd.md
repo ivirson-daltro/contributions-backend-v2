@@ -38,7 +38,8 @@ Rotas: `GET /ebd/classes`, `GET /ebd/classes/:id`, `POST/PUT /ebd/classes…`, `
 | CT-EBD-021 | P1 | COD | Idade máxima menor que a mínima; idade > 120 | `400 VALIDATION_ERROR` | API | — |
 | CT-EBD-022 | P1 | COD | Classe SPECIAL enviada com faixa etária | Faixa descartada (gravada nula) | API | — |
 | CT-EBD-023 | P1 | COD | Nome repetido na igreja | `409 DUPLICATE_NAME` | API | — |
-| CT-EBD-024 | P0 | COD | Definir professores: só associações **ativas** da igreja | `200`; associação suspensa ou de outra igreja → `422 INVALID_REFERENCE`; professor repetido → `400` | API | — |
+| CT-EBD-024 | P0 | RN-24.10 | Definir professores entre os **membros ativos** (com ou sem acesso ao sistema) | `200`; membro inativo, excluído ou de outra igreja → `422 INVALID_REFERENCE`; professor repetido → `400`; corpo antigo com `membershipId` → `400` | API | ✅ `ebd` |
+| CT-EBD-029 | P0 | RN-24.10 | Professor com acesso: perfil EBD_TEACHER vinculado ao cadastro do membro professor | Vê só as classes desse membro; sem vínculo, não vê classe nenhuma; `GET /ebd/teacher-options` traz `hasAccess` e os perfis | API/FE | ✅ `ebd`, tela |
 | CT-EBD-025 | P1 | COD | Trocar a lista de professores | Substitui; auditoria `EBD_TEACHER_ASSIGNED` e `EBD_TEACHER_REMOVED` só com as diferenças | API | — |
 | CT-EBD-026 | P0 | COD | `PROF_A1` lista classes | Só `JUV`; `GET /ebd/classes/{ADU}` → `404 EBD_CLASS_NOT_FOUND` | API | ✅ `ebd` |
 | CT-EBD-027 | P1 | COD | Resumo da classe | Frequência % = presentes / (presentes + faltas), justificada fora do denominador; faltas seguidas contadas da aula mais recente para trás até a primeira presença | API | ✅ `ebd` |
@@ -50,17 +51,22 @@ Rotas: `GET /ebd/students`, `GET /ebd/students/:id`, `POST/PUT /ebd/students…`
 
 | ID | P | Regra | Dado / Quando | Então | Camada | Hoje |
 |---|---|---|---|---|---|---|
-| CT-EBD-030 | P1 | COD | Aluno membro (`memberId`) | Usa nome, nascimento e telefone do cadastro de membro (não grava cópia) | API | ✅ `ebd` |
-| CT-EBD-031 | P0 | COD | O mesmo membro cadastrado como aluno duas vezes | `409 EBD_STUDENT_EXISTS` | API | ✅ `ebd` |
-| CT-EBD-032 | P1 | COD | Sem `memberId` e sem nome | `400 VALIDATION_ERROR` "Informe o membro ou o nome do aluno" | API | ✅ `ebd` (contrato) |
-| CT-EBD-033 | P0 | LGPD art. 14 | Visitante/criança **menor de 18** sem responsável (nome **e** telefone, ou membro responsável) | `422 EBD_GUARDIAN_REQUIRED` | API | ✅ `ebd` |
-| CT-EBD-034 | P0 | LGPD art. 14 | Menor com responsável, **sem consentimento** | `422 EBD_GUARDIAN_REQUIRED` | API | ✅ `ebd` |
-| CT-EBD-035 | P0 | LGPD art. 14 | Menor com responsável e consentimento | `201`; `guardian_consent_at` gravado; edição posterior mantém a data original | API | ✅ `ebd` |
-| CT-EBD-036 | P1 | COD | Sem nascimento informado | Não exige responsável | API | — |
-| CT-EBD-037 | P0 | COD | `memberId`/`guardianMemberId` excluído ou de outra igreja | `422 INVALID_REFERENCE` "Membro não encontrado" | API | — |
+| CT-EBD-030 | P0 | RN-24.4 | Todo membro é aluno: membro criado (por qualquer caminho) | Registro `MEMBER` criado na hora (gatilho); usa nome, nascimento e telefone do cadastro de membro, sem cópia; membro de outra igreja não aparece | API/DB | ✅ `ebd` |
+| CT-EBD-031 | P0 | RN-24.4 | Cadastrar membro como aluno (`POST /ebd/students` com `memberId`) | `400 VALIDATION_ERROR` (só `VISITOR` ou `CHILD`) | API | ✅ `ebd` |
+| CT-EBD-032 | P1 | RN-24.4 | Sem `kind` ou sem nome | `400 VALIDATION_ERROR` | API | ✅ `ebd` (contrato) |
+| CT-EBD-033 | P0 | LGPD art. 14 | Criança sem responsável (nome **e** telefone, ou membro responsável) | `422 EBD_GUARDIAN_REQUIRED` | API/FE | ✅ `ebd`, tela |
+| CT-EBD-034 | P0 | LGPD art. 14 | Criança com responsável, **sem consentimento** | `422 EBD_GUARDIAN_REQUIRED` | API | ✅ `ebd` |
+| CT-EBD-035 | P0 | LGPD art. 14 | Criança com responsável e consentimento | `201`, `kind = CHILD`; `guardian_consent_at` gravado; edição posterior mantém a data original | API/E2E | ✅ `ebd`, `documents-ebd.e2e.ts` |
+| CT-EBD-036 | P0 | RN-24.4 | Criança sem nascimento; criança com 12 anos ou mais; visitante menor de 12 | `422 EBD_CHILD_BIRTH_REQUIRED` / `422 EBD_CHILD_TOO_OLD` / `422 EBD_VISITOR_IS_CHILD` | API/FE | ✅ `ebd`, tela |
+| CT-EBD-037 | P0 | COD | `guardianMemberId` excluído ou de outra igreja | `422 INVALID_REFERENCE` "Membro não encontrado" | API | ✅ `isolation` |
+| CT-EBD-044 | P1 | RN-24.4 | Visitante de 12 anos ou mais, sem nascimento ou sem responsável | `201`, `kind = VISITOR`; campos de responsável gravados nulos | API/FE | ✅ `ebd`, tela |
+| CT-EBD-045 | P0 | RN-24.4 | Membro inativo / excluído | Aluno `INACTIVE` e matrícula recusada (`422 EBD_STUDENT_INACTIVE`) / some da lista de alunos | API | ✅ `ebd` |
+| CT-EBD-046 | P1 | RN-24.4 | Editar aluno membro | Só situação e observações mudam; nome e dados vêm do cadastro de membros | API/FE | ✅ `ebd` |
+| CT-EBD-047 | P1 | RN-24.4 | Lista de alunos com `kind` | Filtra por Membros, Visitantes, Crianças; a tela mostra o filtro e os botões Novo visitante e Nova criança | API/FE | ✅ `ebd`, tela |
+| CT-EBD-048 | P1 | migração | Dados anteriores | Aluno com membro → `MEMBER`; sem membro e com menos de 12 anos → `CHILD`; demais → `VISITOR`; todo membro sem registro ganha o seu; professor/“quem ensinou” mapeados pelo vínculo do acesso | DB | ◐ (migração aplicada nas suítes; sem dado antigo de teste) |
 | CT-EBD-038 | P1 | COD | Nascimento no futuro | Recusado (`CHECK` do banco) | DB | — |
-| CT-EBD-039 | P0 | RN-19.4 | Auditoria de aluno | Só `memberId`, nome, situação e se houve consentimento; **sem** telefone nem nascimento | API | ✅ `ebd` |
-| CT-EBD-040 | P1 | COD | Lista mostra responsável e telefone dele | `guardianPhone` = telefone informado ou do membro responsável | API | — |
+| CT-EBD-039 | P0 | RN-19.4 | Auditoria de aluno | Só tipo, nome, situação e se houve consentimento; **sem** telefone nem nascimento | API | ✅ `ebd` |
+| CT-EBD-040 | P1 | COD | Lista mostra responsável e telefone dele (criança) | `guardianPhone` = telefone informado ou do membro responsável | API | — |
 | CT-EBD-041 | P0 | COD | `PROF_A1` abre aluno que nunca esteve em `JUV` | `404 EBD_STUDENT_NOT_FOUND` | API | ✅ `ebd` |
 | CT-EBD-042 | P1 | COD | Busca de membros (`q` ≥ 2) | Só membros ativos não excluídos; indica se já é aluno; máximo 20 | API | — |
 | CT-EBD-043 | P1 | COD | Evolução do aluno | Por período e classe, mais as últimas 40 presenças; para o professor, só das classes dele | API | — |
@@ -105,6 +111,7 @@ Rotas: `POST /ebd/enrollments`, `POST /ebd/enrollments/:id/transfer`, `POST /ebd
 | CT-EBD-076 | P1 | COD | Registrar saída antes da matrícula | `422 EBD_ENROLLMENT_OUT_OF_PERIOD` | API | — |
 | CT-EBD-077 | P1 | COD | Transferir/registrar saída de matrícula não ativa | `409 EBD_ENROLLMENT_NOT_ACTIVE` | API | — |
 | CT-EBD-078 | P0 | COD | Transferir/registrar saída com o período encerrado | `409 EBD_PERIOD_CLOSED` | API | — |
+| CT-EBD-092 | P1 | pedido 04/12 | Registrar saída com comentário “Mudou de cidade” | `200`; `left_note` gravado; aparece no resumo da classe (`leftNote`) e no histórico do aluno; auditoria `EBD_WITHDRAWN` com `note`. Sem comentário → `left_note` nulo; comentário só com espaços vira nulo; acima de 500 caracteres → `400 VALIDATION_ERROR`; transferência não leva comentário | API/FE | ✅ `ebd` |
 
 ## Aulas
 
@@ -173,7 +180,8 @@ Rotas: `GET /ebd/students/:id/notes` (`ebd:read` + `ebd:notes` ou `ebd:notes-rea
 | CT-EBD-138 | P1 | COD | Remover anotação de outra pessoa com `ebd:notes` **e** `ebd:notes-read-all` (superintendente, ADMIN) | Remoção lógica; auditoria `EBD_NOTE_REMOVED` | API | — |
 | CT-EBD-139 | P1 | COD | Editar/remover com `version` antiga | `409 STALE_VERSION` | API | — |
 | CT-EBD-140 | P1 | COD | Trocar autor ou aluno da anotação (SQL) | `EBD_NOTE_IMMUTABLE_OWNER` | DB | — |
-| CT-EBD-141 | P1 | COD | Texto vazio ou > 4000; tipo fora de `GENERAL, PASTORAL, FOLLOW_UP, MILESTONE` | `400 VALIDATION_ERROR` | API | — |
+| CT-EBD-142 | P1 | pedido 04/12 | Anotação do tipo **Pedagógico** (`PEDAGOGICAL`) | `201`; aceita pelo banco; lida com as mesmas regras dos outros tipos; a lista de tipos da tela mostra “Pedagógico” | API/FE | ✅ `ebd` |
+| CT-EBD-141 | P1 | COD | Texto vazio ou > 4000; tipo fora de `GENERAL, PASTORAL, PEDAGOGICAL, FOLLOW_UP, MILESTONE` | `400 VALIDATION_ERROR` | API | — |
 
 ## Isolamento
 

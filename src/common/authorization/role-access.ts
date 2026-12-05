@@ -130,6 +130,26 @@ export function seesAllEbdClasses(roles: readonly string[], overrides?: RoleAcce
   return roles.some((role) => role !== "EBD_TEACHER" && permissionsForRole(role, overrides).includes("ebd:read"));
 }
 
+/**
+ * Permissões de escrita: alterar dados de algum módulo, os cadastros auxiliares, os usuários ou as
+ * configurações da igreja, e exportar os dados. Quem tem alguma delas precisa de MFA (aal2) nesta igreja;
+ * quem só consulta entra sem MFA.
+ */
+export const MFA_PERMISSIONS: readonly Permission[] = [
+  ...Object.values(ACCESS_MODULES).flatMap((module) => module.write as readonly Permission[]),
+  "catalogs:write", "users:manage", "tenant-settings:write", "data:export",
+];
+
+/** A associação exige MFA? Sim quando as permissões em vigor nesta igreja incluem alguma de escrita */
+export function requiresMfa(permissions: readonly string[]): boolean {
+  return permissions.some((permission) => (MFA_PERMISSIONS as readonly string[]).includes(permission));
+}
+
+/** Perfis que exigem MFA nesta igreja, já com os ajustes de acesso (para mostrar na tela da equipe) */
+export function mfaRoles(overrides?: RoleAccessOverrides): TenantRole[] {
+  return (Object.keys(ROLE_PERMISSIONS) as TenantRole[]).filter((role) => requiresMfa(permissionsForRole(role, overrides)));
+}
+
 /** Converte as linhas gravadas no formato de ajustes */
 export function overridesFromRows(rows: readonly { role: string; module: string; level: string }[]): RoleAccessOverrides {
   const overrides: RoleAccessOverrides = {};

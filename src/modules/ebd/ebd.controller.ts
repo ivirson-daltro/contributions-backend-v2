@@ -7,7 +7,7 @@ import { CurrentTenant } from "../../common/tenant/current-tenant.decorator";
 import { TenantRequestContext } from "../../common/tenant/tenant-context";
 import {
   AlertsQueryDto, AttendanceDto, ClassDto, EbdSettingsDto, EnrollmentDto, LessonDto, LessonsQueryDto, LookupQueryDto, NoteDto,
-  OptionalReasonDto, PeriodDto, PeriodQueryDto, ReasonDto, StudentDto, StudentMemberDto, StudentsQueryDto, TeachersDto, TransferDto,
+  OptionalReasonDto, PeriodDto, PeriodQueryDto, ReasonDto, StudentDto, StudentMemberDto, StudentsQueryDto, TeachersDto, TransferDto, UpdateStudentDto,
   UpdateLessonDto, UpdateNoteDto, VersionQueryDto, WithdrawDto,
 } from "./ebd.dto";
 import { EbdContext, EbdService } from "./ebd.service";
@@ -90,7 +90,7 @@ export class EbdController {
 
   @Get("teacher-options")
   @RequirePermissions("ebd:manage")
-  @ApiOperation({ summary: "Pessoas com acesso ativo que podem ser professores" })
+  @ApiOperation({ summary: "Membros ativos que podem ser professores (com ou sem acesso ao sistema)" })
   teacherOptions(@CurrentUser() user: AuthenticatedUser, @CurrentTenant() tenant: TenantRequestContext) {
     return this.service.teacherOptions(this.context(user, tenant));
   }
@@ -165,7 +165,7 @@ export class EbdController {
   @RequirePermissions("ebd:manage")
   updateStudent(
     @CurrentUser() user: AuthenticatedUser, @CurrentTenant() tenant: TenantRequestContext,
-    @Param("id", ParseUUIDPipe) id: string, @Body() body: StudentDto,
+    @Param("id", ParseUUIDPipe) id: string, @Body() body: UpdateStudentDto,
   ) {
     return this.service.updateStudent(this.context(user, tenant), id, body);
   }
@@ -220,7 +220,7 @@ export class EbdController {
     @CurrentUser() user: AuthenticatedUser, @CurrentTenant() tenant: TenantRequestContext,
     @Param("id", ParseUUIDPipe) id: string, @Body() body: WithdrawDto,
   ) {
-    return this.service.withdraw(this.context(user, tenant), id, body.on);
+    return this.service.withdraw(this.context(user, tenant), id, body.on, body.note ?? null);
   }
 
   // ---------------------------------------------------------------- aulas e chamada

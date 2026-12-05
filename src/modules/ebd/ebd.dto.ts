@@ -44,8 +44,9 @@ export const classSchema = z.object({
 export class ClassDto extends createZodDto(classSchema) {}
 
 export const teachersSchema = z.object({
-  teachers: z.array(z.object({ membershipId: uuid, role: z.enum(["TEACHER", "ASSISTANT"]) }).strict()).max(20)
-    .refine((items) => new Set(items.map((item) => item.membershipId)).size === items.length, "Professor repetido."),
+  /** Professor é membro da igreja; não precisa ter acesso ao sistema */
+  teachers: z.array(z.object({ memberId: uuid, role: z.enum(["TEACHER", "ASSISTANT"]) }).strict()).max(20)
+    .refine((items) => new Set(items.map((item) => item.memberId)).size === items.length, "Professor repetido."),
 }).strict();
 export class TeachersDto extends createZodDto(teachersSchema) {}
 
@@ -53,8 +54,9 @@ export const periodQuerySchema = z.object({ periodId: uuid.optional() }).strict(
 export class PeriodQueryDto extends createZodDto(periodQuerySchema) {}
 
 // ---------------------------------------------------------------- alunos
-export const studentSchema = z.object({
-  memberId: uuid.nullable().optional(),
+/** Todo membro já é aluno; o cadastro da EBD é só de visitantes e crianças (menores de 12 anos) */
+export const STUDENT_KINDS = ["MEMBER", "VISITOR", "CHILD"] as const;
+const studentFields = {
   name: optionalText(120),
   birthDate: date.nullable().optional(),
   phone: optionalText(30),
@@ -65,8 +67,14 @@ export const studentSchema = z.object({
   guardianConsent: z.boolean().optional(),
   status: z.enum(["ACTIVE", "INACTIVE"]).optional(),
   notes: optionalText(1000),
-}).strict().refine((value) => value.memberId || value.name, { message: "Informe o membro ou o nome do aluno.", path: ["name"] });
+};
+export const studentSchema = z.object({ kind: z.enum(["VISITOR", "CHILD"]), ...studentFields }).strict()
+  .refine((value) => value.name, { message: "Informe o nome.", path: ["name"] });
 export class StudentDto extends createZodDto(studentSchema) {}
+
+/** Alterar aluno: visitante/criança muda os dados; aluno membro só muda situação e observações */
+export const updateStudentSchema = z.object({ kind: z.enum(["VISITOR", "CHILD"]).optional(), ...studentFields }).strict();
+export class UpdateStudentDto extends createZodDto(updateStudentSchema) {}
 
 /** Dados básicos do membro que a EBD pode manter; os demais campos do cadastro seguem com a secretaria */
 export const studentMemberSchema = z.object({
@@ -84,6 +92,7 @@ export const studentsQuerySchema = z.object({
   classId: uuid.optional(),
   periodId: uuid.optional(),
   status: z.enum(["ACTIVE", "INACTIVE"]).optional(),
+  kind: z.enum(STUDENT_KINDS).optional(),
   page: positive.optional(),
   pageSize: positive.optional(),
 }).strict();
@@ -104,7 +113,10 @@ export class EnrollmentDto extends createZodDto(enrollmentSchema) {}
 export const transferSchema = z.object({ classId: uuid, on: date }).strict();
 export class TransferDto extends createZodDto(transferSchema) {}
 
-export const withdrawSchema = z.object({ on: date }).strict();
+export const withdrawSchema = z.object({
+  on: date,
+  note: z.string().trim().max(500).optional().transform((value) => value || undefined),
+}).strict();
 export class WithdrawDto extends createZodDto(withdrawSchema) {}
 
 // ---------------------------------------------------------------- aulas e chamada
@@ -115,7 +127,8 @@ const lessonContent = {
   theme: optionalText(200),
   bibleText: optionalText(200),
   content: optionalText(10_000),
-  taughtByMembershipId: uuid.nullable().optional(),
+  /** Membro que ensinou (não precisa ter acesso ao sistema) */
+  taughtByMemberId: uuid.nullable().optional(),
 };
 
 export const lessonSchema = z.object({ classId: uuid, periodId: uuid, ...lessonContent }).strict();
@@ -155,7 +168,7 @@ export const alertsQuerySchema = z.object({
 export class AlertsQueryDto extends createZodDto(alertsQuerySchema) {}
 
 // ---------------------------------------------------------------- anotações
-export const NOTE_KINDS = ["GENERAL", "PASTORAL", "FOLLOW_UP", "MILESTONE"] as const;
+export const NOTE_KINDS = ["GENERAL", "PASTORAL", "PEDAGOGICAL", "FOLLOW_UP", "MILESTONE"] as const;
 
 export const noteSchema = z.object({
   kind: z.enum(NOTE_KINDS),

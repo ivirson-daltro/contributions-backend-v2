@@ -9,7 +9,7 @@ import { Database, TenantTransactions } from "../../common/database/database.mod
 import { pageResponse, parsePagination } from "../../common/http/pagination";
 import {
   AttendanceDto, ClassDto, EbdSettingsDto, EnrollmentDto, LessonDto, LessonsQueryDto, NoteDto, PeriodDto, StudentDto, StudentMemberDto, StudentsQueryDto,
-  TeachersDto, TransferDto, UpdateLessonDto, UpdateNoteDto,
+  TeachersDto, TransferDto, UpdateLessonDto, UpdateNoteDto, UpdateStudentDto,
 } from "./ebd.dto";
 
 export interface EbdContext {
@@ -32,6 +32,10 @@ const inScope = (scope: Scope, column: string): RawBuilder<unknown> =>
   scope === null ? sql`true` : sql`${sql.raw(column)} = any(${uuids(scope)})`;
 /** Nome de quem tem acesso: nome de exibição, ou o nome do membro vinculado */
 const MEMBERSHIP_NAME = sql`coalesce(nullif(btrim(up.display_name), ''), mm.name, 'Usuário')`;
+/** Aluno membro acompanha a situação do cadastro de membros: membro inativo ou excluído é aluno inativo */
+const STUDENT_STATUS = sql`case when s.kind = 'MEMBER' and (m.deleted_at is not null or m.status <> 'ACTIVE') then 'INACTIVE' else s.status end`;
+/** Criança: menor de 12 anos no cadastro */
+const CHILD_MAX_AGE = 11;
 
 const withoutClass = <T extends { classId: string }>(teacher: T) => { const copy: Partial<T> = { ...teacher }; delete copy.classId; return copy as Omit<T, "classId">; };
 /** Classe especial não tem faixa etária */
@@ -73,7 +77,7 @@ const toClass = (row: ClassRow) => ({
 interface LessonRow {
   id: string; class_id: string; class_name: string; period_id: string; period_name: string; period_status: string;
   lesson_date: string; number: number | null; title: string | null; theme: string | null; bible_text: string | null;
-  content: string | null; status: string; cancel_reason: string | null; taught_by_membership_id: string | null;
+  content: string | null; status: string; cancel_reason: string | null; taught_by_member_id: string | null;
   taught_by_name: string | null; visitors_count: number; attendance_closed_at: string | null; version: number;
   present: string; absent: string; justified: string;
 }
@@ -81,7 +85,7 @@ const toLesson = (row: LessonRow) => ({
   id: row.id, classId: row.class_id, className: row.class_name, periodId: row.period_id, periodName: row.period_name,
   periodClosed: row.period_status === "CLOSED", lessonDate: row.lesson_date, number: row.number, title: row.title,
   theme: row.theme, bibleText: row.bible_text, content: row.content, status: row.status, cancelReason: row.cancel_reason,
-  taughtBy: row.taught_by_membership_id ? { membershipId: row.taught_by_membership_id, name: row.taught_by_name } : null,
+  taughtBy: row.taught_by_member_id ? { memberId: row.taught_by_member_id, name: row.taught_by_name } : null,
   visitorsCount: row.visitors_count, attendanceClosed: row.attendance_closed_at !== null,
   attendance: { present: Number(row.present), absent: Number(row.absent), justified: Number(row.justified) },
   version: row.version,
@@ -90,7 +94,7 @@ const toLesson = (row: LessonRow) => ({
 const LESSON_SELECT = sql`
   select l.id, l.class_id, c.name as class_name, l.period_id, p.name as period_name, p.status as period_status,
          l.lesson_date::text, l.number, l.title, l.theme, l.bible_text, l.content, l.status, l.cancel_reason,
-         l.taught_by_membership_id, ${MEMBERSHIP_NAME} as taught_by_name, l.visitors_count,
+         l.taught_by_member_id, tb.name as taught_by_name, l.visitors_count,
          l.attendance_closed_at::text, l.version,
          (select count(*) from ebd_attendance a where a.lesson_id = l.id and a.status = 'PRESENT')::text as present,
          (select count(*) from ebd_attendance a where a.lesson_id = l.id and a.status = 'ABSENT')::text as absent,
@@ -98,12 +102,14 @@ const LESSON_SELECT = sql`
     from ebd_lessons l
     join ebd_classes c on c.tenant_id = l.tenant_id and c.id = l.class_id
     join ebd_periods p on p.tenant_id = l.tenant_id and p.id = l.period_id
-    left join tenant_memberships tm on tm.tenant_id = l.tenant_id and tm.id = l.taught_by_membership_id
-    left join user_profiles up on up.user_id = tm.user_id
-    left join members mm on mm.tenant_id = tm.tenant_id and mm.id = tm.member_id
+    left join members tb on tb.tenant_id = l.tenant_id and tb.id = l.taught_by_member_id
 `;
 
-/** F24 — EBD. Professor (EBD_TEACHER) só enxerga as classes em que está atribuído: fora delas, 404. */
+/**
+ * F24 — EBD. Professor é um membro da igreja (não precisa de acesso ao sistema). Quem tem acesso com o perfil
+ * EBD_TEACHER e está vinculado ao cadastro de membro (tenant_memberships.member_id) só enxerga as classes
+ * em que esse membro é professor: fora delas, 404.
+ */
 @Injectable()
 export class EbdService {
   constructor(
@@ -118,8 +124,15 @@ export class EbdService {
   private async scope(trx: Trx, ctx: EbdContext): Promise<Scope> {
     const allClasses = ctx.allClasses ?? ctx.roles.some((role) => (EBD_ALL_CLASSES_ROLES as readonly string[]).includes(role));
     if (allClasses) return null;
+    return this.ownClasses(trx, ctx);
+  }
+
+  /** Classes em que o membro vinculado ao acesso é professor (independe do perfil) */
+  private async ownClasses(trx: Trx, ctx: EbdContext) {
     const result = await sql<{ class_id: string }>`
-      select class_id from ebd_class_teachers where tenant_id = ${ctx.tenantId}::uuid and membership_id = ${ctx.membershipId}::uuid
+      select t.class_id from ebd_class_teachers t
+        join tenant_memberships tm on tm.tenant_id = t.tenant_id and tm.member_id = t.member_id
+       where t.tenant_id = ${ctx.tenantId}::uuid and tm.id = ${ctx.membershipId}::uuid
     `.execute(trx);
     return result.rows.map((row) => row.class_id);
   }
@@ -287,6 +300,7 @@ export class EbdService {
       `.execute(trx);
       const alertCount = new Map(alerts.rows.map((row) => [row.class_id, Number(row.n)]));
       const teachers = await this.teachers(trx, ctx.tenantId);
+      const own = await this.ownClasses(trx, ctx);
       const period = current ? toPeriod((await this.periods(trx, ctx.tenantId, current))[0]) : null;
       return {
         period,
@@ -299,23 +313,23 @@ export class EbdService {
           attendancePct: row.attendance_pct === null ? null : Number(row.attendance_pct),
           alerts: alertCount.get(row.id) ?? 0,
           nextLesson: row.next_lesson,
-          mine: teachers.some((teacher) => teacher.classId === row.id && teacher.membershipId === ctx.membershipId),
+          mine: own.includes(row.id),
         })),
       };
     });
   }
 
   private async teachers(trx: Trx, tenantId: string, classId?: string) {
-    const result = await sql<{ class_id: string; membership_id: string; role: string; name: string }>`
-      select t.class_id, t.membership_id, t.role, ${MEMBERSHIP_NAME} as name
+    const result = await sql<{ class_id: string; member_id: string; role: string; name: string; has_access: boolean }>`
+      select t.class_id, t.member_id, t.role, m.name,
+             exists (select 1 from tenant_memberships tm where tm.tenant_id = t.tenant_id and tm.member_id = t.member_id
+                        and tm.status = 'ACTIVE') as has_access
         from ebd_class_teachers t
-        join tenant_memberships tm on tm.tenant_id = t.tenant_id and tm.id = t.membership_id
-        left join user_profiles up on up.user_id = tm.user_id
-        left join members mm on mm.tenant_id = tm.tenant_id and mm.id = tm.member_id
+        join members m on m.tenant_id = t.tenant_id and m.id = t.member_id
        where t.tenant_id = ${tenantId}::uuid and (${classId ?? null}::uuid is null or t.class_id = ${classId ?? null}::uuid)
-       order by (t.role = 'TEACHER') desc, 4
+       order by (t.role = 'TEACHER') desc, app_norm(m.name)
     `.execute(trx);
-    return result.rows.map((row) => ({ classId: row.class_id, membershipId: row.membership_id, role: row.role, name: row.name }));
+    return result.rows.map((row) => ({ classId: row.class_id, memberId: row.member_id, role: row.role, name: row.name, hasAccess: row.has_access }));
   }
 
   getClass(ctx: EbdContext, id: string) {
@@ -364,51 +378,54 @@ export class EbdService {
     });
   }
 
-  /** Substitui os professores da classe; só pessoas com acesso ativo à igreja */
+  /** Substitui os professores da classe; professor é membro ativo da igreja (com ou sem acesso ao sistema) */
   setTeachers(ctx: EbdContext, id: string, body: TeachersDto) {
     return this.tx(ctx, async (trx, scope) => {
       await this.findClass(trx, ctx.tenantId, scope, id, true);
-      const ids = body.teachers.map((teacher) => teacher.membershipId);
+      const ids = body.teachers.map((teacher) => teacher.memberId);
       if (ids.length) {
         const valid = await sql<{ n: string }>`
-          select count(*)::text as n from tenant_memberships
-           where tenant_id = ${ctx.tenantId}::uuid and status = 'ACTIVE' and id = any(${uuids(ids)})
+          select count(*)::text as n from members
+           where tenant_id = ${ctx.tenantId}::uuid and status = 'ACTIVE' and deleted_at is null and id = any(${uuids(ids)})
         `.execute(trx);
-        if (Number(valid.rows[0].n) !== ids.length) throw unprocessable("INVALID_REFERENCE", "Escolha professores com acesso ativo à igreja.");
+        if (Number(valid.rows[0].n) !== ids.length) throw unprocessable("INVALID_REFERENCE", "Escolha professores entre os membros ativos da igreja.");
       }
-      const before = (await this.teachers(trx, ctx.tenantId, id)).map(({ membershipId, role }) => ({ membershipId, role }));
+      const before = (await this.teachers(trx, ctx.tenantId, id)).map(({ memberId, role }) => ({ memberId, role }));
       await sql`delete from ebd_class_teachers where tenant_id = ${ctx.tenantId}::uuid and class_id = ${id}::uuid`.execute(trx);
       if (body.teachers.length) {
         await sql`
-          insert into ebd_class_teachers (tenant_id, class_id, membership_id, role)
-          select ${ctx.tenantId}::uuid, ${id}::uuid, t.membership_id, t.role
-            from jsonb_to_recordset(${JSON.stringify(body.teachers.map((teacher) => ({ membership_id: teacher.membershipId, role: teacher.role })))}::jsonb)
-                 as t(membership_id uuid, role text)
+          insert into ebd_class_teachers (tenant_id, class_id, member_id, role)
+          select ${ctx.tenantId}::uuid, ${id}::uuid, t.member_id, t.role
+            from jsonb_to_recordset(${JSON.stringify(body.teachers.map((teacher) => ({ member_id: teacher.memberId, role: teacher.role })))}::jsonb)
+                 as t(member_id uuid, role text)
         `.execute(trx);
       }
-      const added = body.teachers.filter((teacher) => !before.some((old) => old.membershipId === teacher.membershipId && old.role === teacher.role));
-      const removed = before.filter((old) => !body.teachers.some((teacher) => teacher.membershipId === old.membershipId));
+      const added = body.teachers.filter((teacher) => !before.some((old) => old.memberId === teacher.memberId && old.role === teacher.role));
+      const removed = before.filter((old) => !body.teachers.some((teacher) => teacher.memberId === old.memberId));
       if (added.length) await this.audit.record(trx, { action: "EBD_TEACHER_ASSIGNED", entity: "ebd_class", entityId: id, before: { teachers: before }, after: { teachers: added } });
       if (removed.length) await this.audit.record(trx, { action: "EBD_TEACHER_REMOVED", entity: "ebd_class", entityId: id, before: { teachers: removed } });
       return this.classDetail(trx, ctx, scope, id);
     });
   }
 
-  /** Pessoas com acesso ativo que podem ser professores (os perfis da EBD primeiro) */
+  /**
+   * Membros ativos que podem ser professores. Quem tem acesso vinculado ao cadastro traz os perfis
+   * (os da EBD aparecem primeiro); sem acesso, o professor só não entra no sistema.
+   */
   teacherOptions(ctx: EbdContext) {
     return this.tx(ctx, async (trx) => {
-      const result = await sql<{ membership_id: string; name: string; roles: string[] }>`
-        select tm.id as membership_id, ${MEMBERSHIP_NAME} as name,
-               coalesce(array_agg(mr.role order by mr.role) filter (where mr.role is not null), array[]::text[]) as roles
-          from tenant_memberships tm
-          left join user_profiles up on up.user_id = tm.user_id
-          left join members mm on mm.tenant_id = tm.tenant_id and mm.id = tm.member_id
+      const result = await sql<{ member_id: string; name: string; roles: string[]; has_access: boolean }>`
+        select m.id as member_id, m.name,
+               coalesce(array_agg(distinct mr.role) filter (where mr.role is not null), array[]::text[]) as roles,
+               bool_or(tm.id is not null) as has_access
+          from members m
+          left join tenant_memberships tm on tm.tenant_id = m.tenant_id and tm.member_id = m.id and tm.status = 'ACTIVE'
           left join membership_roles mr on mr.membership_id = tm.id
-         where tm.tenant_id = ${ctx.tenantId}::uuid and tm.status = 'ACTIVE'
-         group by tm.id, up.display_name, mm.name
-         order by bool_or(mr.role in ('EBD_TEACHER', 'EBD_SUPERINTENDENT')) desc, 2
+         where m.tenant_id = ${ctx.tenantId}::uuid and m.deleted_at is null and m.status = 'ACTIVE'
+         group by m.id, m.name
+         order by coalesce(bool_or(mr.role in ('EBD_TEACHER', 'EBD_SUPERINTENDENT')), false) desc, app_norm(m.name)
       `.execute(trx);
-      return result.rows.map((row) => ({ membershipId: row.membership_id, name: row.name, roles: row.roles }));
+      return result.rows.map((row) => ({ memberId: row.member_id, name: row.name, roles: [...row.roles].sort(), hasAccess: row.has_access }));
     });
   }
 
@@ -423,8 +440,8 @@ export class EbdService {
       }>`select student_id, student_name, enrollment_status, lessons_held, present, justified, absent,
                 attendance_pct::text, absence_streak, last_present_on::text
            from v2_ebd_class_summary(${classId}::uuid, ${current}::uuid)`.execute(trx);
-      const enrollments = await sql<{ id: string; student_id: string; enrolled_on: string; left_on: string | null }>`
-        select distinct on (student_id) id, student_id, enrolled_on::text, left_on::text from ebd_enrollments
+      const enrollments = await sql<{ id: string; student_id: string; enrolled_on: string; left_on: string | null; left_note: string | null }>`
+        select distinct on (student_id) id, student_id, enrolled_on::text, left_on::text, left_note from ebd_enrollments
          where tenant_id = ${ctx.tenantId}::uuid and class_id = ${classId}::uuid and period_id = ${current}::uuid
          order by student_id, (status = 'ACTIVE') desc, enrolled_on desc
       `.execute(trx);
@@ -434,7 +451,7 @@ export class EbdService {
         students: result.rows.map((row) => ({
           studentId: row.student_id, name: row.student_name, enrollmentId: byStudent.get(row.student_id)?.id ?? null,
           enrollmentStatus: row.enrollment_status, enrolledOn: byStudent.get(row.student_id)?.enrolled_on ?? null,
-          leftOn: byStudent.get(row.student_id)?.left_on ?? null,
+          leftOn: byStudent.get(row.student_id)?.left_on ?? null, leftNote: byStudent.get(row.student_id)?.left_note ?? null,
           lessonsHeld: row.lessons_held, present: row.present, justified: row.justified, absent: row.absent,
           attendancePct: row.attendance_pct === null ? null : Number(row.attendance_pct),
           absenceStreak: row.absence_streak, lastPresentOn: row.last_present_on,
@@ -449,13 +466,13 @@ export class EbdService {
     return this.tx(ctx, async (trx, scope) => {
       const today = await this.today(trx, ctx.tenantId);
       const result = await sql<{
-        id: string; name: string; member_id: string | null; birth_date: string | null; phone: string | null; status: string;
+        id: string; kind: string; name: string; member_id: string | null; birth_date: string | null; phone: string | null; status: string;
         guardian_name: string | null; guardian_phone: string | null;
         current: { enrollmentId: string; classId: string; className: string; periodId: string; periodName: string } | null;
         total: string;
       }>`
-        select s.id, coalesce(s.name, m.name) as name, s.member_id, coalesce(s.birth_date, m.birth_date)::text as birth_date,
-               coalesce(s.phone, m.phone) as phone, s.status, coalesce(s.guardian_name, gm.name) as guardian_name,
+        select s.id, s.kind, coalesce(s.name, m.name) as name, s.member_id, coalesce(s.birth_date, m.birth_date)::text as birth_date,
+               coalesce(s.phone, m.phone) as phone, ${STUDENT_STATUS} as status, coalesce(s.guardian_name, gm.name) as guardian_name,
                coalesce(s.guardian_phone, gm.phone) as guardian_phone,
                (select jsonb_build_object('enrollmentId', e.id, 'classId', c.id, 'className', c.name, 'periodId', p.id, 'periodName', p.name)
                   from ebd_enrollments e
@@ -469,7 +486,9 @@ export class EbdService {
           left join members m on m.tenant_id = s.tenant_id and m.id = s.member_id
           left join members gm on gm.tenant_id = s.tenant_id and gm.id = s.guardian_member_id
          where s.tenant_id = ${ctx.tenantId}::uuid
-           and (${query.status ?? null}::text is null or s.status = ${query.status ?? null}::text)
+           and (s.kind <> 'MEMBER' or m.deleted_at is null)
+           and (${query.kind ?? null}::text is null or s.kind = ${query.kind ?? null}::text)
+           and (${query.status ?? null}::text is null or ${STUDENT_STATUS} = ${query.status ?? null}::text)
            and (${query.q || null}::text is null or app_norm(coalesce(s.name, m.name)) like '%' || app_norm(${query.q || null}::text) || '%')
            and (${query.classId ?? null}::uuid is null or exists (
                  select 1 from ebd_enrollments e where e.tenant_id = s.tenant_id and e.student_id = s.id and e.status = 'ACTIVE'
@@ -484,7 +503,7 @@ export class EbdService {
       const data = result.rows.map((row) => {
         const age = ageOn(row.birth_date, today);
         return {
-          id: row.id, name: row.name, memberId: row.member_id, birthDate: row.birth_date, age, phone: row.phone,
+          id: row.id, kind: row.kind, name: row.name, memberId: row.member_id, birthDate: row.birth_date, age, phone: row.phone,
           status: row.status, guardianName: row.guardian_name, guardianPhone: row.guardian_phone,
           minor: age !== null && age < 18, current: row.current,
         };
@@ -511,15 +530,15 @@ export class EbdService {
     await this.assertStudentVisible(trx, ctx, scope, id);
     const today = await this.today(trx, ctx.tenantId);
     const result = await sql<{
-      id: string; member_id: string | null; member_name: string | null; name: string | null; display_name: string;
+      id: string; kind: string; member_id: string | null; member_name: string | null; name: string | null; display_name: string;
       birth_date: string | null; phone: string | null; guardian_name: string | null; guardian_phone: string | null;
       guardian_member_id: string | null; guardian_member_name: string | null; guardian_consent_at: string | null;
       status: string; notes: string | null;
     }>`
-      select s.id, s.member_id, m.name as member_name, s.name, coalesce(s.name, m.name) as display_name,
+      select s.id, s.kind, s.member_id, m.name as member_name, s.name, coalesce(s.name, m.name) as display_name,
              coalesce(s.birth_date, m.birth_date)::text as birth_date, coalesce(s.phone, m.phone) as phone,
              s.guardian_name, coalesce(s.guardian_phone, gm.phone) as guardian_phone, s.guardian_member_id,
-             gm.name as guardian_member_name, s.guardian_consent_at::text, s.status, s.notes
+             gm.name as guardian_member_name, s.guardian_consent_at::text, ${STUDENT_STATUS} as status, s.notes
         from ebd_students s
         left join members m on m.tenant_id = s.tenant_id and m.id = s.member_id
         left join members gm on gm.tenant_id = s.tenant_id and gm.id = s.guardian_member_id
@@ -528,10 +547,10 @@ export class EbdService {
     const row = result.rows[0];
     const enrollments = await sql<{
       id: string; class_id: string; class_name: string; period_id: string; period_name: string; period_status: string;
-      status: string; enrolled_on: string; left_on: string | null;
+      status: string; enrolled_on: string; left_on: string | null; left_note: string | null;
     }>`
       select e.id, e.class_id, c.name as class_name, e.period_id, p.name as period_name, p.status as period_status,
-             e.status, e.enrolled_on::text, e.left_on::text
+             e.status, e.enrolled_on::text, e.left_on::text, e.left_note
         from ebd_enrollments e
         join ebd_classes c on c.tenant_id = e.tenant_id and c.id = e.class_id
         join ebd_periods p on p.tenant_id = e.tenant_id and p.id = e.period_id
@@ -540,45 +559,61 @@ export class EbdService {
     `.execute(trx);
     const age = ageOn(row.birth_date, today);
     return {
-      id: row.id, memberId: row.member_id, memberName: row.member_name, name: row.display_name, ownName: row.name,
+      id: row.id, kind: row.kind, memberId: row.member_id, memberName: row.member_name, name: row.display_name, ownName: row.name,
       birthDate: row.birth_date, age, minor: age !== null && age < 18, phone: row.phone,
       guardian: { name: row.guardian_name ?? row.guardian_member_name, phone: row.guardian_phone, memberId: row.guardian_member_id,
                   memberName: row.guardian_member_name, consentAt: row.guardian_consent_at },
       status: row.status, notes: row.notes,
       enrollments: enrollments.rows.map((item) => ({
         id: item.id, classId: item.class_id, className: item.class_name, periodId: item.period_id, periodName: item.period_name,
-        periodClosed: item.period_status === "CLOSED", status: item.status, enrolledOn: item.enrolled_on, leftOn: item.left_on,
+        periodClosed: item.period_status === "CLOSED", status: item.status, enrolledOn: item.enrolled_on, leftOn: item.left_on, leftNote: item.left_note,
       })),
     };
   }
 
+  /** Cadastra visitante ou criança; membros já são alunos (registro criado com o membro) */
   createStudent(ctx: EbdContext, body: StudentDto) {
     return this.tx(ctx, async (trx, scope) => {
       const id = randomUUID();
-      const values = await this.studentValues(trx, ctx, body, null);
+      const values = await this.studentValues(trx, ctx, body.kind, body, null, true);
       await sql`
-        insert into ebd_students (id, tenant_id, member_id, name, birth_date, phone, guardian_name, guardian_phone,
+        insert into ebd_students (id, tenant_id, kind, name, birth_date, phone, guardian_name, guardian_phone,
                                   guardian_member_id, guardian_consent_at, status, notes)
-        values (${id}::uuid, ${ctx.tenantId}::uuid, ${values.memberId}::uuid, ${values.name}, ${values.birthDate}::date,
+        values (${id}::uuid, ${ctx.tenantId}::uuid, ${body.kind}, ${values.name}, ${values.birthDate}::date,
                 ${values.phone}, ${values.guardianName}, ${values.guardianPhone}, ${values.guardianMemberId}::uuid,
                 ${values.consent ? sql`now()` : null}, ${body.status ?? "ACTIVE"}, ${body.notes ?? null})
       `.execute(trx);
-      await this.audit.record(trx, { action: "EBD_STUDENT_CREATED", entity: "ebd_student", entityId: id, after: this.auditStudent(body) });
+      await this.audit.record(trx, { action: "EBD_STUDENT_CREATED", entity: "ebd_student", entityId: id, after: this.auditStudent(body.kind, body) });
       return this.studentDetail(trx, ctx, scope, id);
     });
   }
 
-  updateStudent(ctx: EbdContext, id: string, body: StudentDto) {
+  updateStudent(ctx: EbdContext, id: string, body: UpdateStudentDto) {
     return this.tx(ctx, async (trx, scope) => {
       await this.assertStudentVisible(trx, ctx, scope, id);
-      const before = await sql<{ guardian_consent_at: string | null; member_id: string | null; name: string | null; status: string }>`
-        select guardian_consent_at::text, member_id, name, status from ebd_students
+      const before = await sql<{ guardian_consent_at: string | null; kind: string; name: string | null; status: string }>`
+        select guardian_consent_at::text, kind, name, status from ebd_students
          where tenant_id = ${ctx.tenantId}::uuid and id = ${id}::uuid for update
       `.execute(trx);
       const current = before.rows[0];
-      const values = await this.studentValues(trx, ctx, body, current.guardian_consent_at);
+      if (current.kind === "MEMBER") {
+        // dados pessoais do aluno membro vêm do cadastro de membros (ver updateStudentMember)
+        await sql`
+          update ebd_students set status = ${body.status ?? current.status}, notes = ${body.notes ?? null}, updated_at = now()
+           where tenant_id = ${ctx.tenantId}::uuid and id = ${id}::uuid
+        `.execute(trx);
+        await this.audit.record(trx, {
+          action: "EBD_STUDENT_UPDATED", entity: "ebd_student", entityId: id,
+          before: { kind: "MEMBER", status: current.status }, after: { kind: "MEMBER", status: body.status ?? current.status },
+        });
+        return this.studentDetail(trx, ctx, scope, id);
+      }
+      const kind = body.kind ?? (current.kind as "VISITOR" | "CHILD");
+      if (!body.name) throw unprocessable("VALIDATION_ERROR", "Informe o nome.");
+      // a idade só decide o tipo no cadastro ou quando o tipo muda: a criança que faz 12 anos continua criança
+      const values = await this.studentValues(trx, ctx, kind, body, current.guardian_consent_at, kind !== current.kind);
       await sql`
-        update ebd_students set member_id = ${values.memberId}::uuid, name = ${values.name}, birth_date = ${values.birthDate}::date,
+        update ebd_students set kind = ${kind}, name = ${values.name}, birth_date = ${values.birthDate}::date,
                phone = ${values.phone}, guardian_name = ${values.guardianName}, guardian_phone = ${values.guardianPhone},
                guardian_member_id = ${values.guardianMemberId}::uuid,
                guardian_consent_at = ${values.consent ? (current.guardian_consent_at ? sql`guardian_consent_at` : sql`now()`) : null},
@@ -587,7 +622,7 @@ export class EbdService {
       `.execute(trx);
       await this.audit.record(trx, {
         action: "EBD_STUDENT_UPDATED", entity: "ebd_student", entityId: id,
-        before: { memberId: current.member_id, name: current.name, status: current.status }, after: this.auditStudent(body),
+        before: { kind: current.kind, name: current.name, status: current.status }, after: this.auditStudent(kind, body),
       });
       return this.studentDetail(trx, ctx, scope, id);
     });
@@ -652,43 +687,44 @@ export class EbdService {
   }
 
   /** Dados mínimos no log: sem telefone nem nascimento (podem ser de criança) */
-  private auditStudent(body: StudentDto) {
-    return { memberId: body.memberId ?? null, name: body.name ?? null, status: body.status ?? "ACTIVE", guardianConsent: body.guardianConsent ?? null };
+  private auditStudent(kind: string, body: UpdateStudentDto) {
+    return { kind, name: body.name ?? null, status: body.status ?? "ACTIVE", guardianConsent: body.guardianConsent ?? null };
   }
 
   /**
-   * Regras do aluno: membro existente (ou só nome); menor de 18 sem vínculo com membro exige responsável
-   * (nome e telefone, ou membro responsável) e consentimento do responsável (LGPD art. 14).
+   * Regras de visitante e criança.
+   * Criança: menor de 12 anos, com nascimento, responsável (nome e telefone, ou membro responsável) e
+   * consentimento do responsável (LGPD art. 14). Visitante: 12 anos ou mais (ou sem nascimento), sem responsável.
+   * `checkAge`: a idade decide o tipo no cadastro e quando o tipo muda.
    */
-  private async studentValues(trx: Trx, ctx: EbdContext, body: StudentDto, existingConsent: string | null) {
-    const memberIds = [body.memberId, body.guardianMemberId].filter((value): value is string => !!value);
-    const members = memberIds.length ? (await sql<{ id: string; birth_date: string | null }>`
-      select id, birth_date::text from members where tenant_id = ${ctx.tenantId}::uuid and deleted_at is null and id = any(${uuids(memberIds)})
-    `.execute(trx)).rows : [];
-    for (const memberId of memberIds) {
-      if (!members.some((member) => member.id === memberId)) throw unprocessable("INVALID_REFERENCE", "Membro não encontrado.");
-    }
-    const memberId = body.memberId ?? null;
-    const consent = body.guardianConsent ?? existingConsent !== null;
-    if (!memberId) {
-      const age = ageOn(body.birthDate, await this.today(trx, ctx.tenantId));
-      if (age !== null && age < 18) {
-        const guardian = (body.guardianName && body.guardianPhone) || body.guardianMemberId;
-        if (!guardian || !consent) {
-          throw unprocessable("EBD_GUARDIAN_REQUIRED", "Para menor de 18 anos, informe o responsável (nome e telefone, ou membro) e registre o consentimento dele.");
-        }
+  private async studentValues(
+    trx: Trx, ctx: EbdContext, kind: "VISITOR" | "CHILD", body: UpdateStudentDto, existingConsent: string | null, checkAge: boolean,
+  ) {
+    const age = ageOn(body.birthDate, await this.today(trx, ctx.tenantId));
+    if (kind === "VISITOR") {
+      if (checkAge && age !== null && age <= CHILD_MAX_AGE) {
+        throw unprocessable("EBD_VISITOR_IS_CHILD", "Menor de 12 anos é cadastrado como criança, com o responsável.");
       }
+      return { name: body.name ?? null, birthDate: body.birthDate ?? null, phone: body.phone ?? null,
+               guardianName: null, guardianPhone: null, guardianMemberId: null, consent: false };
+    }
+    if (age === null) throw unprocessable("EBD_CHILD_BIRTH_REQUIRED", "Informe a data de nascimento da criança.");
+    if (checkAge && age > CHILD_MAX_AGE) {
+      throw unprocessable("EBD_CHILD_TOO_OLD", "Criança é quem tem menos de 12 anos. A partir dos 12, cadastre como visitante.");
+    }
+    if (body.guardianMemberId) {
+      const guardian = await sql`select 1 from members where tenant_id = ${ctx.tenantId}::uuid and deleted_at is null and id = ${body.guardianMemberId}::uuid`.execute(trx);
+      if (!guardian.rows[0]) throw unprocessable("INVALID_REFERENCE", "Membro não encontrado.");
+    }
+    const consent = body.guardianConsent ?? existingConsent !== null;
+    const guardian = (body.guardianName && body.guardianPhone) || body.guardianMemberId;
+    if (!guardian || !consent) {
+      throw unprocessable("EBD_GUARDIAN_REQUIRED", "Para a criança, informe o responsável (nome e telefone, ou membro) e registre o consentimento dele.");
     }
     return {
-      memberId,
-      // aluno membro usa nome, nascimento e telefone do cadastro de membros
-      name: memberId ? null : body.name ?? null,
-      birthDate: memberId ? null : body.birthDate ?? null,
-      phone: memberId ? null : body.phone ?? null,
-      guardianName: body.guardianName ?? null,
-      guardianPhone: body.guardianPhone ?? null,
-      guardianMemberId: body.guardianMemberId ?? null,
-      consent,
+      name: body.name ?? null, birthDate: body.birthDate ?? null, phone: body.phone ?? null,
+      guardianName: body.guardianName ?? null, guardianPhone: body.guardianPhone ?? null,
+      guardianMemberId: body.guardianMemberId ?? null, consent,
     };
   }
 
@@ -794,7 +830,11 @@ export class EbdService {
   }
 
   private async assertStudentExists(trx: Trx, tenantId: string, studentId: string) {
-    const result = await sql<{ status: string }>`select status from ebd_students where tenant_id = ${tenantId}::uuid and id = ${studentId}::uuid`.execute(trx);
+    const result = await sql<{ status: string }>`
+      select ${STUDENT_STATUS} as status from ebd_students s
+        left join members m on m.tenant_id = s.tenant_id and m.id = s.member_id
+       where s.tenant_id = ${tenantId}::uuid and s.id = ${studentId}::uuid
+    `.execute(trx);
     if (!result.rows[0]) throw notFound("EBD_STUDENT_NOT_FOUND");
     if (result.rows[0].status !== "ACTIVE") throw unprocessable("EBD_STUDENT_INACTIVE", "O aluno está inativo.");
   }
@@ -842,15 +882,15 @@ export class EbdService {
     });
   }
 
-  withdraw(ctx: EbdContext, id: string, on: string) {
+  withdraw(ctx: EbdContext, id: string, on: string, note: string | null = null) {
     return this.tx(ctx, async (trx, scope) => {
       const current = await this.activeEnrollment(trx, ctx, scope, id);
       if (on < current.enrolled_on) throw unprocessable("EBD_ENROLLMENT_OUT_OF_PERIOD", "A saída não pode ser anterior à matrícula.");
       await sql`
-        update ebd_enrollments set status = 'WITHDRAWN', left_on = ${on}::date, updated_at = now()
+        update ebd_enrollments set status = 'WITHDRAWN', left_on = ${on}::date, left_note = ${note}, updated_at = now()
          where tenant_id = ${ctx.tenantId}::uuid and id = ${id}::uuid
       `.execute(trx);
-      await this.audit.record(trx, { action: "EBD_WITHDRAWN", entity: "ebd_enrollment", entityId: id, before: { status: "ACTIVE" }, after: { status: "WITHDRAWN", on } });
+      await this.audit.record(trx, { action: "EBD_WITHDRAWN", entity: "ebd_enrollment", entityId: id, before: { status: "ACTIVE" }, after: { status: "WITHDRAWN", on, note } });
       return { id };
     });
   }
@@ -921,14 +961,17 @@ export class EbdService {
     return this.tx(ctx, async (trx, scope) => {
       await this.findClass(trx, ctx.tenantId, scope, body.classId);
       await this.period(trx, ctx.tenantId, body.periodId);
-      await this.assertTeacherMembership(trx, ctx.tenantId, body.taughtByMembershipId);
+      await this.assertTeacherMember(trx, ctx.tenantId, body.taughtByMemberId);
       const id = randomUUID();
       await sql`
         insert into ebd_lessons (id, tenant_id, period_id, class_id, lesson_date, number, title, theme, bible_text, content,
-                                 taught_by_membership_id, created_by)
+                                 taught_by_member_id, created_by)
         values (${id}::uuid, ${ctx.tenantId}::uuid, ${body.periodId}::uuid, ${body.classId}::uuid, ${body.lessonDate}::date,
                 ${body.number ?? null}, ${body.title ?? null}, ${body.theme ?? null}, ${body.bibleText ?? null}, ${body.content ?? null},
-                ${body.taughtByMembershipId === undefined ? ctx.membershipId : body.taughtByMembershipId}::uuid, ${ctx.userId}::uuid)
+                ${body.taughtByMemberId === undefined
+                  // padrão: o membro vinculado a quem registra a aula, se houver
+                  ? sql`(select member_id from tenant_memberships where tenant_id = ${ctx.tenantId}::uuid and id = ${ctx.membershipId}::uuid)`
+                  : sql`${body.taughtByMemberId}::uuid`}, ${ctx.userId}::uuid)
       `.execute(trx);
       await this.audit.record(trx, {
         action: "EBD_LESSON_CREATED", entity: "ebd_lesson", entityId: id,
@@ -938,9 +981,9 @@ export class EbdService {
     });
   }
 
-  private async assertTeacherMembership(trx: Trx, tenantId: string, membershipId: string | null | undefined) {
-    if (!membershipId) return;
-    const result = await sql`select 1 from tenant_memberships where tenant_id = ${tenantId}::uuid and id = ${membershipId}::uuid and status = 'ACTIVE'`.execute(trx);
+  private async assertTeacherMember(trx: Trx, tenantId: string, memberId: string | null | undefined) {
+    if (!memberId) return;
+    const result = await sql`select 1 from members where tenant_id = ${tenantId}::uuid and id = ${memberId}::uuid and deleted_at is null`.execute(trx);
     if (!result.rows[0]) throw unprocessable("INVALID_REFERENCE", "Professor não encontrado.");
   }
 
@@ -948,14 +991,14 @@ export class EbdService {
     return this.tx(ctx, async (trx, scope) => {
       const before = await this.findLesson(trx, ctx, scope, id, true);
       if (before.version !== body.version) throw new ConflictException({ code: "STALE_VERSION" });
-      await this.assertTeacherMembership(trx, ctx.tenantId, body.taughtByMembershipId);
+      await this.assertTeacherMember(trx, ctx.tenantId, body.taughtByMemberId);
       if (before.status !== "PLANNED" && body.lessonDate !== before.lessonDate) {
         throw unprocessable("EBD_LESSON_DATE_LOCKED", "A data só muda enquanto a aula está planejada.");
       }
       await sql`
         update ebd_lessons set lesson_date = ${body.lessonDate}::date, number = ${body.number ?? null}, title = ${body.title ?? null},
                theme = ${body.theme ?? null}, bible_text = ${body.bibleText ?? null}, content = ${body.content ?? null},
-               taught_by_membership_id = ${body.taughtByMembershipId === undefined ? before.taughtBy?.membershipId ?? null : body.taughtByMembershipId}::uuid
+               taught_by_member_id = ${body.taughtByMemberId === undefined ? before.taughtBy?.memberId ?? null : body.taughtByMemberId}::uuid
          where tenant_id = ${ctx.tenantId}::uuid and id = ${id}::uuid
       `.execute(trx);
       await this.audit.record(trx, {
@@ -1143,14 +1186,6 @@ export class EbdService {
     if (!ctx.permissions.includes("ebd:notes") && !ctx.permissions.includes("ebd:notes-read-all")) {
       throw new ForbiddenException({ code: "FORBIDDEN" });
     }
-  }
-
-  /** Classes em que a pessoa é professora (independe do perfil) */
-  private async ownClasses(trx: Trx, ctx: EbdContext) {
-    const result = await sql<{ class_id: string }>`
-      select class_id from ebd_class_teachers where tenant_id = ${ctx.tenantId}::uuid and membership_id = ${ctx.membershipId}::uuid
-    `.execute(trx);
-    return result.rows.map((row) => row.class_id);
   }
 
   createNote(ctx: EbdContext, studentId: string, body: NoteDto) {

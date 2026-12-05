@@ -29,7 +29,6 @@ export interface Preferences {
   requirePaymentReceipt: boolean;
   attachmentMaxMb: number;
   attachmentMaxFiles: number;
-  requireMfaRoles: string[];
   cascadeReopen: boolean;
 }
 
@@ -165,7 +164,6 @@ export class SettingsService {
           require_payment_receipt = ${body.requirePaymentReceipt ?? before.requirePaymentReceipt},
           attachment_max_mb = ${body.attachmentMaxMb ?? before.attachmentMaxMb},
           attachment_max_files = ${body.attachmentMaxFiles ?? before.attachmentMaxFiles},
-          require_mfa_roles = ${body.requireMfaRoles ?? before.requireMfaRoles}::text[],
           cascade_reopen = ${body.cascadeReopen ?? before.cascadeReopen}, updated_at = now()
          where tenant_id = ${tenantId}::uuid
       `.execute(trx);
@@ -205,7 +203,7 @@ export class SettingsService {
         'payableWindowDays', payable_window_days, 'payableAlertDays', payable_alert_days,
         'requirePaymentReceipt', require_payment_receipt,
         'attachmentMaxMb', attachment_max_mb, 'attachmentMaxFiles', attachment_max_files,
-        'requireMfaRoles', require_mfa_roles, 'cascadeReopen', cascade_reopen
+        'cascadeReopen', cascade_reopen
       ) as item from tenant_settings where tenant_id = ${tenantId}::uuid ${lock ? sql`for update` : sql``}
     `.execute(trx);
     if (!result.rows[0]) throw new NotFoundException({ code: "NOT_FOUND" });

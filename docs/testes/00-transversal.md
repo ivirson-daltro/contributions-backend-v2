@@ -36,10 +36,11 @@ Pipeline de uma requisição (código atual): `JwtAuthGuard` → `TenantGuard` �
 
 | ID | P | Regra | Dado / Quando | Então | Camada | Hoje |
 |---|---|---|---|---|---|---|
-| CT-TRV-030 | P0 | RN-2.3, D-07 | `require_mfa_roles` contém `TENANT_ADMIN`; `ADMIN_A` com JWT `aal1` chama rota de negócio | `403 MFA_REQUIRED` | API | — |
-| CT-TRV-031 | P0 | RN-2.3 | Mesmo caso com JWT `aal2` | Passa | API | — |
-| CT-TRV-032 | P1 | RN-2.3 | `SEC_A` (perfil fora de `require_mfa_roles`) com `aal1` | Passa | API | — |
-| CT-TRV-033 | P1 | RN-2.3 | `MULTI_A` (TENANT_ADMIN + TREASURER) com `aal1`, MFA exigido só para TREASURER | `403 MFA_REQUIRED` (basta um perfil exigir) | API | — |
+| CT-TRV-030 | P0 | RN-2.3, D-07 | Cada perfil com escrita pelo padrão (`TENANT_ADMIN`, `TREASURER`, `SECRETARY`, `PRESIDENT`, `EBD_SUPERINTENDENT`, `EBD_TEACHER`) com JWT `aal1` chama rota de negócio | `403 MFA_REQUIRED`; `GET /me` continua liberado e traz `mfa: { required: true, satisfied: false }` | API | ✅ `mfa.test.cjs` |
+| CT-TRV-031 | P0 | RN-2.3 | Mesmo caso com JWT `aal2` | Passa | API | ✅ (todas as suítes da API usam `aal2`) |
+| CT-TRV-032 | P1 | RN-2.3 | `FISCAL_A` (só consulta) com `aal1` | Passa; `/me` com e sem igreja traz `mfa.required = false` | API | ✅ `mfa.test.cjs` |
+| CT-TRV-033 | P1 | RN-2.3 | Igreja libera “ver e alterar” ao FISCAL em algum módulo; depois volta ao padrão | Com o ajuste, `FISCAL` `aal1` recebe `403 MFA_REQUIRED` e a equipe (`GET /team`) lista o FISCAL entre os perfis com MFA; sem o ajuste, passa de novo | API | ✅ `mfa.test.cjs`, `role-access.test.cjs` |
+| CT-TRV-035 | P1 | RN-2.3 | Associação com mais de um perfil (ex.: FISCAL + TREASURER) | Exige MFA: basta um perfil com escrita | API | ✅ `role-access.test.cjs` (união das permissões) |
 | CT-TRV-034 | P0 | RN-21.1 | `PLAT` com `aal1` chama `/platform/*` | `403 MFA_REQUIRED` | API | ◐ `platform-console.test.cjs` |
 
 ## 4. Matriz de permissões (perfil × rota)

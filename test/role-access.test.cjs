@@ -16,7 +16,7 @@ Object.assign(process.env, {
 require("reflect-metadata");
 const { permissionsForRoles } = require("../dist/common/authorization/permissions");
 const {
-  defaultLevel, effectiveLevel, overridesFromRows, permissionsForRole, resolvePermissions, seesAllEbdClasses,
+  defaultLevel, effectiveLevel, mfaRoles, overridesFromRows, permissionsForRole, requiresMfa, resolvePermissions, seesAllEbdClasses,
 } = require("../dist/common/authorization/role-access");
 const { TenantContext } = require("../dist/common/tenant/tenant-context");
 const { SettingsService } = require("../dist/modules/settings/settings.service");
@@ -96,7 +96,7 @@ test("recorte da EBD: professor só as próprias classes, mesmo com acesso ampli
 test("contexto da requisição aplica os ajustes da igreja", () => {
   const context = new TenantContext();
   context.run("req", () => {
-    context.setTenant({ tenantId: "t", userId: "u", roles: ["SECRETARY"], requireMfaRoles: [],
+    context.setTenant({ tenantId: "t", userId: "u", roles: ["SECRETARY"],
       roleAccess: { SECRETARY: { contributions: "WRITE" } } });
     const current = context.current();
     assert.ok(current.permissions.includes("contributions:write"));
@@ -211,4 +211,20 @@ test("migração: tabela com RLS por igreja e leitura nas igrejas do usuário", 
   await db.exec("reset role");
   const all = await db.query("select count(*)::int as total from tenant_role_access");
   assert.equal(all.rows[0].total, 2, "a API não apaga ajustes de outra igreja");
+});
+
+test("MFA para os perfis que fazem escrita, seguindo os ajustes da igreja", () => {
+  assert.deepEqual(mfaRoles(), ["TENANT_ADMIN", "TREASURER", "SECRETARY", "PRESIDENT", "EBD_SUPERINTENDENT", "EBD_TEACHER"]);
+  assert.equal(requiresMfa(permissionsForRole("FISCAL")), false);
+  // liberar escrita para o fiscal passa a exigir MFA; tirar toda a escrita do secretário dispensa
+  assert.ok(mfaRoles({ FISCAL: { expenses: "WRITE" } }).includes("FISCAL"));
+  assert.ok(!mfaRoles({ SECRETARY: { members: "READ", documents: "READ" } }).includes("SECRETARY"));
+  // contexto da requisição já resolve a exigência
+  const context = new TenantContext();
+  context.run("req", () => {
+    context.setTenant({ tenantId: "t", userId: "u", roles: ["FISCAL"] });
+    assert.equal(context.current().mfaRequired, false);
+    context.setTenant({ tenantId: "t", userId: "u", roles: ["FISCAL"], roleAccess: { FISCAL: { payables: "WRITE" } } });
+    assert.equal(context.current().mfaRequired, true);
+  });
 });

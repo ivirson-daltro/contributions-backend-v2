@@ -9,7 +9,7 @@ Os testes de tela (Vitest, `frontend/src/**/*.spec.ts`) conferem o que a API nã
 | ID | P | Regra | Dado / Quando | Então | Hoje |
 |---|---|---|---|---|---|
 | CT-FE-001 | P0 | F00 | Usuário sem sessão abre `/tenant/:slug/...` | Vai para `/login` | ◐ |
-| CT-FE-002 | P0 | RN-2.3 | Sessão sem MFA exigido abre rota da igreja | Vai para `/two-factor` antes de qualquer tela | ◐ |
+| CT-FE-002 | P0 | RN-2.3 | Sessão `aal1` abre rota da igreja | Perfil com escrita: vai para `/two-factor` com `returnUrl` da tela pedida e volta a ela após o código; perfil só de consulta: abre direto; quem já tem autenticador confirma o código no login | ✅ `mfa-rule.spec.ts`, `login.component.spec.ts`, `mfa.e2e.ts` |
 | CT-FE-003 | P0 | F00 | Guarda de permissão avalia a **rota completa** (ex.: `/tenant/:slug/contributions` para `SEC_A`) | Bloqueia; não basta ter acesso ao primeiro segmento; rota sem indicador (usuários, configurações, acesso dos perfis) só para o administrador | ✅ `tenant-access.spec`, `tenant-layout.component.spec` |
 | CT-FE-004 | P0 | D-10 | Menu lateral por perfil (os 7 perfis e `MULTI_A`) | Segue `permissions` do `/me` (com os ajustes da igreja): `SEC_A` vê Visão geral e Membros, **não** vê Contribuições; `FIS_A` vê Membros só para consulta | ◐ |
 | CT-FE-019 | P0 | COD | Ao entrar na igreja | Vai para a primeira área liberada (painel, EBD se só EBD, membros...); sem nenhuma área, aviso | ✅ `select-church.component.spec`, `tenant-access.spec` |
@@ -28,6 +28,7 @@ Os testes de tela (Vitest, `frontend/src/**/*.spec.ts`) conferem o que a API nã
 | CT-FE-015 | P0 | DoD 6 | Cada tela de lista | Estados carregando, vazio, erro e sem permissão | ◐ |
 | CT-FE-016 | P1 | F17 | Cartão do painel que falha | Mostra erro **no cartão**, sem zero; os demais carregam | — |
 | CT-FE-017 | P1 | COD | Chips e etiquetas ("Membro da igreja", perfis) | Sem texto comprimido (classe `.brand` global só vale para `a`) | ✅ |
+| CT-FE-019 | P1 | RN-2.9 | Tela de configuração do MFA | Passo a passo do Google Authenticator aberto; QR e link da App Store e do Google Play (abrem em nova aba, `noopener`); os QR leem exatamente os links das lojas; QR de configuração e chave em seguida | ✅ `two-factor.component.spec.ts`, `mfa.e2e.ts` |
 | CT-FE-018 | P0 | §2.4 | Valores em reais | Enviados como string decimal com ponto; exibidos em `pt-BR` | ◐ |
 
 ## 2. Fluxos ponta a ponta (E2E, Playwright)
@@ -36,7 +37,7 @@ Os testes de tela (Vitest, `frontend/src/**/*.spec.ts`) conferem o que a API nã
 
 | ID | P | Fluxo | Pontos de conferência | Hoje |
 |---|---|---|---|---|
-| CT-E2E-001 | P0 | Plataforma cria igreja → copia link → futuro admin aceita, define senha, cadastra MFA → entra | Igreja `TRIAL`; link usado não funciona de novo; MFA exigido | — (o Supabase falso não simula o cadastro de MFA) |
+| CT-E2E-001 | P0 | Plataforma cria igreja → copia link → futuro admin aceita, define senha, cadastra MFA → entra | Igreja `TRIAL`; link usado não funciona de novo; MFA exigido | ◐ `mfa.e2e.ts`: primeiro acesso de tesoureiro sem autenticador → `/two-factor` → código errado recusado → código certo entra na igreja (o Supabase falso agora simula cadastrar, desafiar e verificar o TOTP); aceite de convite em `admin.e2e.ts`; falta a criação da igreja pela plataforma no mesmo fluxo |
 | CT-E2E-002 | P0 | Admin convida tesoureiro → tesoureiro aceita → lança contribuição (com e sem membro) → lança despesa com comprovante | Totais do filtro; comprovante abre por URL assinada | ◐ `admin.e2e.ts` (convite e aceite com perfil Fiscal), `finance.e2e.ts` (contribuição com membro, despesa sem comprovante) |
 | CT-E2E-003 | P0 | Tesoureiro define abertura → faz depósito → confere semana → fecha o mês → tenta editar despesa do mês → reabre com motivo → edita | `MONTH_CLOSED` na tela; abertura do mês seguinte encadeada | ◐ `finance.e2e.ts`: fechar, cancelamento bloqueado no mês fechado, reabrir com motivo (abertura, depósito e conferência vêm da massa) |
 | CT-E2E-004 | P0 | Conta mensal dia 31 → baixa com comprovante → repete a baixa → estorna → tenta estornar com mês fechado | `ALREADY_PAID`/estado; despesa `PAYABLE` gerada e cancelada no estorno | ◐ `finance.e2e.ts`: conta avulsa, baixa com comprovante obrigatório, estorno com motivo |
@@ -54,7 +55,9 @@ Os testes de tela (Vitest, `frontend/src/**/*.spec.ts`) conferem o que a API nã
 | CT-E2E-016 | P1 | Exportação dos dados da igreja | Planilha `.xlsx` baixada na hora | ✅ `admin.e2e.ts` |
 | CT-E2E-017 | P1 | Secretário vê a EBD sem botões de cadastro; superintendente altera o cadastro de membro de um aluno e não abre Membros | RN-24.5 | ✅ `documents-ebd.e2e.ts` |
 | CT-E2E-018 | P1 | Secretário cadastra membro (três etapas); Fiscal só consulta; Presidente vê contribuintes do ano | F06, F07 (anual) | ✅ `people.e2e.ts` |
+| CT-E2E-020 | P1 | EBD: membros já aparecem como alunos (filtro Membros); superintendente cadastra uma criança com responsável e consentimento pelo botão Nova criança | RN-24.4 | ✅ `documents-ebd.e2e.ts` |
 | CT-E2E-019 | P2 | Perfil: nome de exibição, enviar e remover foto; sair e voltar a uma tela da igreja | F03; sessão encerrada vai ao login | ✅ `people.e2e.ts` |
+| CT-E2E-021 | P1 | Fiscal sem autenticador entra e vai direto à igreja, sem passar por `/two-factor` | RN-2.3 (MFA só para quem altera dados) | ✅ `mfa.e2e.ts` |
 
 ## 3. Homologação (Apêndice F da especificação, ajustado ao código atual)
 

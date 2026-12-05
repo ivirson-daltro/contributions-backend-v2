@@ -62,7 +62,8 @@ async function setup() {
     create table auth.mfa_factors (user_id uuid, status text);
     create function app_tenant_id() returns uuid language sql stable as $$ select nullif(current_setting('app.tenant_id', true), '')::uuid $$;
     create table tenants (id uuid primary key, status text not null default 'ACTIVE');
-    create table tenant_settings (tenant_id uuid primary key, require_mfa_roles text[] not null default '{TENANT_ADMIN,TREASURER}');
+    create table tenant_settings (tenant_id uuid primary key);
+    create table tenant_role_access (tenant_id uuid, role text, module text, level text);
     create table user_profiles (user_id uuid primary key, display_name text);
     create table members (id uuid primary key, tenant_id uuid, name text, status text default 'ACTIVE');
     create table tenant_memberships (
@@ -140,7 +141,8 @@ test("ciclo real: lista, convites, perfis, situação, vínculo e proteção do 
     ["Beatriz Santos", "beatriz@exemplo.com", ["SECRETARY"], false, false],
     ["Ricardo Almeida", "ricardo@exemplo.com", ["FISCAL", "TREASURER"], true, false],
   ]);
-  assert.deepEqual(overview.requireMfaRoles, ["TENANT_ADMIN", "TREASURER"]);
+  // MFA para os perfis que alteram algo; o fiscal (só consulta) fica de fora
+  assert.deepEqual(overview.requireMfaRoles, ["TENANT_ADMIN", "TREASURER", "SECRETARY", "PRESIDENT", "EBD_SUPERINTENDENT", "EBD_TEACHER"]);
   assert.equal(overview.invitationTtlDays, 7);
 
   // Convite: token só aparece uma vez, banco guarda o hash
