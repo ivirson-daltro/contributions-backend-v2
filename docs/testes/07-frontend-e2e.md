@@ -28,7 +28,8 @@ Os testes de tela (Vitest, `frontend/src/**/*.spec.ts`) conferem o que a API nã
 | CT-FE-015 | P0 | DoD 6 | Cada tela de lista | Estados carregando, vazio, erro e sem permissão | ◐ |
 | CT-FE-016 | P1 | F17 | Cartão do painel que falha | Mostra erro **no cartão**, sem zero; os demais carregam | — |
 | CT-FE-017 | P1 | COD | Chips e etiquetas ("Membro da igreja", perfis) | Sem texto comprimido (classe `.brand` global só vale para `a`) | ✅ |
-| CT-FE-019 | P1 | RN-2.9 | Tela de configuração do MFA | Passo a passo do Google Authenticator aberto; QR e link da App Store e do Google Play (abrem em nova aba, `noopener`); os QR leem exatamente os links das lojas; QR de configuração e chave em seguida | ✅ `two-factor.component.spec.ts`, `mfa.e2e.ts` |
+| CT-FE-022 | P1 | RN-2.9 | Tela de configuração do MFA | Passo a passo do Google Authenticator aberto; QR e link da App Store e do Google Play (abrem em nova aba, `noopener`); os QR leem exatamente os links das lojas; QR de configuração e chave em seguida | ✅ `two-factor.component.spec.ts`, `mfa.e2e.ts` |
+| CT-FE-023 | P2 | RN-2.9 | Campo do código do autenticador em todas as telas (verificação do login, redefinir senha, Minha conta › Segurança) | Mesmo visual do login (centralizado, dígitos espaçados, `123 456`), teclado numérico, só até 6 dígitos (diretiva `appOtpCode`) | ✅ `otp-code-input.directive.spec.ts` |
 | CT-FE-018 | P0 | §2.4 | Valores em reais | Enviados como string decimal com ponto; exibidos em `pt-BR` | ◐ |
 
 ## 2. Fluxos ponta a ponta (E2E, Playwright)
