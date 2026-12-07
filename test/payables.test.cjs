@@ -83,7 +83,7 @@ test("ciclo financeiro preserva histórico e valida resumo, recibo, isolamento, 
     create table expenses (id uuid default gen_random_uuid(), tenant_id uuid, description text, amount numeric(14,2),
       occurred_on date, category_id uuid, notes text, origin text, created_by uuid, status text default 'ACTIVE',
       voided_at timestamptz, voided_by uuid, void_reason text, unique (tenant_id,id));
-    create table payment_methods (id uuid not null, tenant_id uuid not null, description text, kind text, active boolean, unique(tenant_id,id));
+    create table payment_methods (id uuid not null, tenant_id uuid not null, description text, kind text, active boolean, flow text not null default 'EXPENSE', unique(tenant_id,id));
     create table contributions (id uuid primary key, tenant_id uuid, unique(tenant_id,id));
     create schema storage;
     create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint);

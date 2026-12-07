@@ -219,6 +219,7 @@ Logs JSON com `requestId`, `tenantId`, `userId`, rota, status, latência (nunca 
 | `20261204130000_ebd_withdraw_note` | `ebd_enrollments.left_note`: comentário opcional da saída do aluno (só em `WITHDRAWN`, até 500 caracteres) |
 | `20261204140000_ebd_note_pedagogical` | Tipo de anotação `PEDAGOGICAL` (“Pedagógico”) em `ebd_student_notes` |
 | `20261204150000_ebd_members_teachers` | `ebd_students.kind` (`MEMBER`/`VISITOR`/`CHILD`), registro de aluno para todo membro (carga inicial e gatilho em `members`); `ebd_class_teachers.member_id` e `ebd_lessons.taught_by_member_id` no lugar do acesso. Professor sem cadastro de membro vinculado ao acesso é descartado na migração |
+| `20261207100000_payment_method_flow` | `payment_methods.flow` (`INCOME`/`EXPENSE`), índice único por `flow`, separação dos meios existentes (cópia de pagamento para os usados nos dois lados), triggers recusam meio do lado errado, seed com os dois cadastros (RN-5.6c) |
 
 **Carga (`etl/`)**:
 
@@ -485,7 +486,7 @@ Formato de cada feature: **Objetivo · Regras · Back-end (endpoints, dados, tra
 
 **Regras**
 - **RN-1.1** `slug`: `^[a-z0-9][a-z0-9-]{1,40}$` [DB], único (sem diferenciar caixa), fora da lista reservada (`www, api, app, admin, platform, auth, static`).
-- **RN-1.2** Tenant novo nasce `TRIAL` (30 dias, `trial_ends_at`) e é semeado por `v2_seed_tenant_defaults()`: tipos de membro, de contribuição (com flags), meios de pagamento, categorias de despesa, `tenant_settings` e `fee_rules` (ASBARE 2% e Plano Cooperativo 5%, `HALF_UP_2`). A criação ocorre **só** por `v2_platform_create_tenant` (F21); não há rota pública nem caminho no banco para outro papel criar igreja.
+- **RN-1.2** Tenant novo nasce `TRIAL` (30 dias, `trial_ends_at`) e é semeado por `v2_seed_tenant_defaults()`: tipos de membro, de contribuição (com flags), meios de recebimento e meios de pagamento, categorias de despesa, `tenant_settings` e `fee_rules` (ASBARE 2% e Plano Cooperativo 5%, `HALF_UP_2`). A criação ocorre **só** por `v2_platform_create_tenant` (F21); não há rota pública nem caminho no banco para outro papel criar igreja.
 - **RN-1.3** A igreja nasce **sem usuários**; o único meio de ter o primeiro TENANT_ADMIN é o convite emitido na criação (link com validade padrão de 7 dias, uso único). Os demais usuários entram por convite do TENANT_ADMIN (F04).
 - **RN-1.4** `timezone` deve ser um identificador IANA válido.
 - **RN-1.5** Exportação gera **na hora** uma planilha XLSX com uma aba por entidade de negócio da igreja (dados e configurações, membros opcionais com `includeMembers`), baixada na própria chamada; sem job, sem link por e-mail. Só a igreja da requisição entra na planilha. Auditada (`TENANT_EXPORT_REQUESTED`). Continua disponível com a igreja `SUSPENDED` ou `CANCELLED` (§4.2).
@@ -612,16 +613,17 @@ Auditoria: `invitation.created`, `invitation.resent`, `invitation.revoked`, `mem
 
 ### F05 — Catálogos (parâmetros)
 
-**Objetivo:** quatro cadastros por igreja, com atributos tipados que substituem as regras por texto da v1.
+**Objetivo:** cinco cadastros por igreja (tipos de membro, tipos de contribuição, meios de recebimento, meios de pagamento e categorias de despesa), com atributos tipados que substituem as regras por texto da v1.
 
 **Regras**
 - **RN-5.1c** Tipo de contribuição tem `category` (`TITHE, OFFERING, CONSTRUCTION_OFFERING, MISSIONS, INCOME, OTHER`), `requiresMember`, `countsForFees`, `countsAsContributor`. Meio de pagamento tem `kind` (`CASH, PIX, CARD, TRANSFER, CHECK, OTHER`). **Nenhuma regra depende do texto da descrição.**
-- **RN-5.2c** Descrição única por tenant ignorando caixa, acento e espaços nas pontas [DB] → `409 DUPLICATE_DESCRIPTION` (a v1 devolvia o registro existente em silêncio).
+- **RN-5.2c** Descrição única por tenant (nos meios, por cadastro: recebimento ou pagamento) ignorando caixa, acento e espaços nas pontas [DB] → `409 DUPLICATE_DESCRIPTION` (a v1 devolvia o registro existente em silêncio).
 - **RN-5.3c** Item referenciado por lançamento **não é excluído**: só inativado (`active = false`); some dos formulários e permanece no histórico. Exclusão física apenas de item nunca usado (`409 IN_USE` caso contrário).
 - **RN-5.4c** Alterar `category`/flags/`kind` de item já usado exige `confirm=true` e é auditado; lançamentos já feitos mantêm `category_snapshot`/`kind_snapshot` [DB].
 - **RN-5.5c** Tipos de membro e categorias de despesa: somente `description` e `active`.
+- **RN-5.6c** **Meios de recebimento x meios de pagamento.** Os meios ficam em `payment_methods` com `flow`: `INCOME` (meio de recebimento, só para **contribuições**) ou `EXPENSE` (meio de pagamento, só para **despesas** e **baixas de contas a pagar**). São cadastros separados na tela (`receipt-methods` e `payment-methods`), com contagem de uso do próprio lado; um cadastro não altera nem exclui item do outro (`404`). A mesma descrição pode existir nos dois (índice único por igreja + `flow` + descrição normalizada). Lançamento com meio do lado errado → `422 INVALID_REFERENCE` na API e recusa no banco (triggers de snapshot). O `flow` não muda depois de criado. Migration `20261207100000_payment_method_flow`: meio usado só em contribuições vira recebimento; só em despesas vira pagamento; usado nos dois (ou sem uso) fica como recebimento e ganha uma cópia de pagamento, e as despesas passam para a cópia **sem** mudar `kind_snapshot` nem `version`. Igreja nova nasce com Dinheiro, Pix, Cartão e Transferência nos dois cadastros.
 
-**Back-end** — `GET/POST /settings/catalogs/:catalog` e `PUT/DELETE /settings/catalogs/:catalog/:id`, com `:catalog` ∈ `member-types`, `contribution-types`, `payment-methods`, `expense-categories` (ativar/inativar é parte do `PUT`). Listas curtas para formulários: `GET /catalogs/contribution-types`, `/catalogs/payment-methods`, `GET /catalogs/member-types`. Leitura: `catalogs:read`; escrita: `catalogs:write`. Auditoria `CATALOG_CREATED/UPDATED/DEACTIVATED/DELETED` (com `entity` = nome do catálogo).
+**Back-end** — `GET/POST /settings/catalogs/:catalog` e `PUT/DELETE /settings/catalogs/:catalog/:id`, com `:catalog` ∈ `member-types`, `contribution-types`, `receipt-methods` (meios de recebimento), `payment-methods` (meios de pagamento), `expense-categories` (ativar/inativar é parte do `PUT`). Listas curtas para formulários: `GET /catalogs/contribution-types`, `/catalogs/receipt-methods` (contribuições), `/catalogs/payment-methods` (despesas e baixas), `GET /catalogs/member-types`. Leitura: `catalogs:read`; escrita: `catalogs:write`. Auditoria `CATALOG_CREATED/UPDATED/DEACTIVATED/DELETED` (com `entity` = nome do catálogo).
 
 **Front-end** — `/settings/catalogs` com abas. Tabela com coluna Ativo (alternador) e contagem de uso; diálogo de edição; no tipo de contribuição, campos de categoria e três opções com texto de ajuda (“Dízimo: entra na base das taxas e no relatório de contribuintes”); confirmação ao alterar item em uso; inativos ocultos por padrão (filtro “mostrar inativos”).
 
@@ -768,6 +770,7 @@ Auditoria `EXPENSE_CREATED/UPDATED/VOIDED`.
 - **RN-11.4** Leitura por **URL assinada de 15 min**, gerada sob demanda e autorizada pela permissão de leitura da entidade dona. Todo anexo já está no caminho `tenants/{tenantId}/…`; anexos migrados da v1 só ficam disponíveis depois da cópia dos arquivos (`etl/tools/copy-attachments.mjs`), e o corte exige `etl.reconcile()` sem pendência de cópia.
 - **RN-11.5** Remover = `status = REMOVED` (+ `removed_at`); proibido se o dono está em mês fechado ou é baixa de conta.
 - **RN-11.6** Job horário remove `PENDING` com mais de 24 h (objeto e linha).
+- **RN-11.7** **Prévia dos comprovantes** (despesas, contas a pagar e baixas): imagens direto na tela; PDF desenhado página a página com o pdf.js, usando o **build legacy** (`pdfjs-dist/legacy/build`, worker em `assets/pdfjs`). O build padrão depende de recursos de JavaScript recentes (ex.: `Uint8Array.prototype.toHex`, `Map.prototype.getOrInsertComputed`) e falhava em navegadores que ainda não os têm, mostrando “Não foi possível exibir o PDF” para arquivos válidos. Se a prévia falhar, o botão Baixar continua disponível.
 
 **Back-end**
 | Método | Rota | Descrição |
@@ -1268,7 +1271,7 @@ Auditoria: `EBD_PERIOD_CREATED/UPDATED/CLOSED/REOPENED`, `EBD_CLASS_CREATED/UPDA
 | 15 | F23 fase B: aprovação do envio das atas à IA (Anthropic) e amostra real de atas | Produto/Jurídico | F23 fase B |
 | 16 | Rotina de cancelamento de igreja a partir do pedido (mudar status, retenção e anonimização) | Produto | F21 (RN-21.8) |
 | 17 | Anexos em contribuições (RN-8.1): a API ainda recusa (`attachmentIds` com máximo 0) | Produto | F08 |
-| 18 | Aplicar em banco de desenvolvimento descartável as migrations `20261203190000`, `…200000`, `…210000`, `20261204120000`, `20261204130000`, `20261204140000` e `20261204150000` antes do deploy (testadas em PGlite com todas as migrations) | Dev | Deploy |
+| 18 | Aplicar em banco de desenvolvimento descartável as migrations `20261203190000`, `…200000`, `…210000`, `20261204120000`, `20261204130000`, `20261204140000`, `20261204150000` e `20261207100000` antes do deploy (testadas em PGlite com todas as migrations) | Dev | Deploy |
 
 ---
 
@@ -1319,8 +1322,8 @@ Erro (mês fechado):
 | Roles `ibg_api` e `ibg_platform` (senhas, pooler), `enable_signup = false` e criação de usuário pela API admin do Auth em Supabase hospedado | **Não testados** (ensaiar em staging) |
 | Endpoints, telas e regras das features | **Implementados** no back-end (`backend/src/modules`) e no front-end (`frontend/src/app/modules`) até F21, F23 fase A e F24 fase 1; F20 (e-mail) e F22 pendentes. Cobertura por cenário em `docs/testes/` |
 | Todas as migrations (fundação + incrementais) aplicadas em banco vazio | **Executadas** em PGlite (Postgres em memória) com *stubs* de `auth` e `storage`, pela suíte de isolamento (§11) |
-| API real sobre o banco completo (RLS ativa, roles `ibg_api` e `ibg_platform`) | **Executada** pelas suítes de integração e isolamento (§11): 139 testes do back passando em 04/12/2026 |
-| E2E (Playwright) | **Executado**: 36 fluxos passando em 04/12/2026 (§11). Correções que a bateria revelou: anular contribuição falhava no banco (`contributions_void_ck`: faltava gravar `voided_at`/`voided_by`); o console da plataforma usava a conexão `ibg_api` e não conseguia executar `v2_platform_*` (criado o `PlatformDb`, §4.3) |
+| API real sobre o banco completo (RLS ativa, roles `ibg_api` e `ibg_platform`) | **Executada** pelas suítes de integração e isolamento (§11): 141 testes do back passando em 07/12/2026 |
+| E2E (Playwright) | **Executado**: 38 fluxos passando em 07/12/2026 (§11). Correções que a bateria revelou: anular contribuição falhava no banco (`contributions_void_ck`: faltava gravar `voided_at`/`voided_by`); o console da plataforma usava a conexão `ibg_api` e não conseguia executar `v2_platform_*` (criado o `PlatformDb`, §4.3) |
 
 
 ## Apêndice C — Visão, princípios e decisões de arquitetura

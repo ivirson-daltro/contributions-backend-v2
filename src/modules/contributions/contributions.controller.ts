@@ -46,7 +46,7 @@ export class ContributionsController {
   @RequirePermissions("contributions-report:generate")
   @Header("Cache-Control", "no-store")
   @ApiOperation({
-    summary: "Gera PDF de contribuições por meio de pagamento",
+    summary: "Gera PDF de contribuições por meio de recebimento",
     description: "Exige contributions-report:generate e, quando configurado para o perfil, autenticação com MFA.",
   })
   @ApiQuery({ name: "from", required: true, type: String, description: "Data inicial inclusiva (AAAA-MM-DD)." })
@@ -250,9 +250,23 @@ export class ContributionsController {
     return this.service.listTypes(tenant.tenantId!, user.userId, query);
   }
 
+  @Get("catalogs/receipt-methods")
+  @RequirePermissions("catalogs:read")
+  @ApiOperation({ summary: "Lista meios de recebimento ativos para o formulário de contribuição" })
+  @ApiQuery({ name: "q", required: false, type: String })
+  @ApiQuery({ name: "page", required: false, type: Number })
+  @ApiQuery({ name: "pageSize", required: false, type: Number })
+  listReceiptMethods(
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentTenant() tenant: TenantRequestContext,
+    @Query() query: OptionsQueryDto,
+  ) {
+    return this.service.listMethods(tenant.tenantId!, user.userId, query, "INCOME");
+  }
+
   @Get("catalogs/payment-methods")
   @RequirePermissions("catalogs:read")
-  @ApiOperation({ summary: "Lista meios de pagamento ativos para o formulário" })
+  @ApiOperation({ summary: "Lista meios de pagamento ativos (despesas e baixas de contas a pagar)" })
   @ApiQuery({ name: "q", required: false, type: String })
   @ApiQuery({ name: "page", required: false, type: Number })
   @ApiQuery({ name: "pageSize", required: false, type: Number })
@@ -265,7 +279,7 @@ export class ContributionsController {
     @CurrentTenant() tenant: TenantRequestContext,
     @Query() query: OptionsQueryDto,
   ) {
-    return this.service.listMethods(tenant.tenantId!, user.userId, query);
+    return this.service.listMethods(tenant.tenantId!, user.userId, query, "EXPENSE");
   }
 
   @Get("members/lookup")

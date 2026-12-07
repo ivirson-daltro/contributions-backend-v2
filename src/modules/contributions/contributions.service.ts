@@ -135,8 +135,9 @@ export class ContributionsService {
     return this.listOptions(tenantId, userId, query, "contribution_types");
   }
 
-  listMethods(tenantId: string, userId: string, query: OptionsQueryDto) {
-    return this.listOptions(tenantId, userId, query, "payment_methods");
+  /** Meios ativos para os formulários: recebimento (contribuições) ou pagamento (despesas e baixas) */
+  listMethods(tenantId: string, userId: string, query: OptionsQueryDto, flow: "INCOME" | "EXPENSE" = "INCOME") {
+    return this.listOptions(tenantId, userId, query, "payment_methods", flow);
   }
 
   private listOptions(
@@ -144,6 +145,7 @@ export class ContributionsService {
     userId: string,
     query: OptionsQueryDto,
     table: "contribution_types" | "payment_methods",
+    flow?: "INCOME" | "EXPENSE",
   ) {
     const pagination = parsePagination({ ...query });
     const extra = table === "contribution_types"
@@ -158,6 +160,7 @@ export class ContributionsService {
           ) as item
             from ${sql.table(table)}
            where tenant_id = ${tenantId}::uuid and active
+             ${flow ? sql`and flow = ${flow}` : sql``}
              and (${query.q || null}::text is null or
                   app_norm(description) like '%' || app_norm(${query.q || null}::text) || '%')
         ),
@@ -273,10 +276,10 @@ export class ContributionsService {
       const methodResult = await sql<{ id: string; description: string; kind: string }>`
         select id, description, coalesce(kind, 'OTHER') as kind from payment_methods
          where tenant_id = ${tenantId}::uuid and id = ${payload.paymentMethodId}::uuid
-           and active for share
+           and flow = 'INCOME' and active for share
       `.execute(trx);
       const method = methodResult.rows[0];
-      if (!method) throw new UnprocessableEntityException({ code: "INVALID_REFERENCE", detail: "Meio de pagamento inválido ou inativo." });
+      if (!method) throw new UnprocessableEntityException({ code: "INVALID_REFERENCE", detail: "Meio de recebimento inválido ou inativo." });
       if (type.requires_member && !payload.memberId) {
         throw new UnprocessableEntityException({ code: "MEMBER_REQUIRED" });
       }
@@ -428,11 +431,11 @@ export class ContributionsService {
 
       const methodResult = await sql<{ id: string; description: string; kind: string }>`
         select id, description, coalesce(kind, 'OTHER') as kind from payment_methods
-         where tenant_id = ${tenantId}::uuid and id = ${methodId}::uuid and active
+         where tenant_id = ${tenantId}::uuid and id = ${methodId}::uuid and flow = 'INCOME' and active
          for share
       `.execute(trx);
       const method = methodResult.rows[0];
-      if (!method) throw new UnprocessableEntityException({ code: "INVALID_REFERENCE", detail: "Meio de pagamento inválido ou inativo." });
+      if (!method) throw new UnprocessableEntityException({ code: "INVALID_REFERENCE", detail: "Meio de recebimento inválido ou inativo." });
 
       if (type.requires_member && !memberId) {
         throw new UnprocessableEntityException({ code: "MEMBER_REQUIRED" });

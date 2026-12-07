@@ -134,6 +134,13 @@ async function startFakeSupabase() {
         return send(200, { Key: match[1] });
       }
       if ((match = /^object\/sign\/(.+)$/.exec(storage))) {
+        // GET na URL assinada baixa o arquivo; POST gera a URL
+        if (method === "GET") {
+          const object = objects.get(match[1]);
+          return object
+            ? send(200, object.body, { "content-type": object.contentType })
+            : send(400, { statusCode: "404", error: "not_found", message: "Object not found" });
+        }
         return send(200, { signedURL: `/object/sign/${match[1]}?token=${crypto.randomUUID()}` });
       }
       if ((match = /^object\/info\/(?:authenticated\/)?(.+)$/.exec(storage))) {

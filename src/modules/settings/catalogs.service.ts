@@ -5,11 +5,19 @@ import { AuditService } from "../../common/audit/audit.service";
 import { Database, TenantTransactions } from "../../common/database/database.module";
 import { CatalogDto, FeeRulesDto } from "./catalogs.dto";
 
-type CatalogKind = "member-types" | "contribution-types" | "payment-methods" | "expense-categories";
+type CatalogKind = "member-types" | "contribution-types" | "payment-methods" | "receipt-methods" | "expense-categories";
 const catalogTables: Record<CatalogKind, string> = {
   "member-types": "member_types", "contribution-types": "contribution_types",
-  "payment-methods": "payment_methods", "expense-categories": "expense_categories",
+  "payment-methods": "payment_methods", "receipt-methods": "payment_methods", "expense-categories": "expense_categories",
 };
+/** Meios de pagamento (despesas e baixas) e de recebimento (contribuições) dividem a tabela, separados por flow */
+const METHOD_FLOW: Partial<Record<CatalogKind, "INCOME" | "EXPENSE">> = {
+  "payment-methods": "EXPENSE", "receipt-methods": "INCOME",
+};
+const isMethod = (kind: CatalogKind) => kind in METHOD_FLOW;
+/** Filtro do flow para os catálogos de meios; vazio nos demais */
+const flowFilter = (kind: CatalogKind, alias = "") =>
+  METHOD_FLOW[kind] ? sql` and ${sql.raw(alias ? `${alias}.flow` : "flow")} = ${METHOD_FLOW[kind]}` : sql``;
 
 export interface CatalogItem {
   id: string;
@@ -38,10 +46,10 @@ export class CatalogsService {
     return this.transactions.withTenantTx({ tenantId, userId }, async (trx) => {
       const extraColumns = catalog === "contribution-types"
         ? sql`, category, requires_member, counts_for_fees, counts_as_contributor`
-        : catalog === "payment-methods" ? sql`, kind` : sql``;
+        : isMethod(catalog) ? sql`, kind, flow` : sql``;
       const extraValues = catalog === "contribution-types"
         ? sql`, ${body.category}, ${body.requiresMember ?? true}, ${body.countsForFees ?? false}, ${body.countsAsContributor ?? false}`
-        : catalog === "payment-methods" ? sql`, ${body.kind}` : sql``;
+        : isMethod(catalog) ? sql`, ${body.kind}, ${METHOD_FLOW[catalog]!}` : sql``;
       const result = await sql<{ id: string }>`
         insert into ${sql.table(catalogTables[catalog])} (tenant_id, description, active ${extraColumns})
         values (${tenantId}::uuid, ${body.description}, ${body.active ?? true} ${extraValues}) returning id
@@ -68,11 +76,11 @@ export class CatalogsService {
         ? sql`, category = ${body.category ?? before.category}, requires_member = ${body.requiresMember ?? before.requiresMember},
                counts_for_fees = ${body.countsForFees ?? before.countsForFees},
                counts_as_contributor = ${body.countsAsContributor ?? before.countsAsContributor}`
-        : catalog === "payment-methods" ? sql`, kind = ${body.kind ?? before.kind}` : sql``;
+        : isMethod(catalog) ? sql`, kind = ${body.kind ?? before.kind}` : sql``;
       await sql`
         update ${sql.table(catalogTables[catalog])}
            set description = ${body.description ?? before.description}, active = ${body.active ?? before.active} ${extra}
-         where tenant_id = ${tenantId}::uuid and id = ${id}::uuid
+         where tenant_id = ${tenantId}::uuid and id = ${id}::uuid ${flowFilter(catalog)}
       `.execute(trx);
       const after = await this.findItem(trx, tenantId, catalog, id);
       await this.audit.record(trx, { action: "CATALOG_UPDATED", entity: catalogTables[catalog], entityId: id, before, after });
@@ -86,7 +94,7 @@ export class CatalogsService {
       await this.lockItem(trx, tenantId, catalog, id);
       const before = await this.findItem(trx, tenantId, catalog, id);
       if (before.usageCount) throw new ConflictException({ code: "IN_USE", detail: "Item em uso. Inative-o em vez de excluir." });
-      await sql`delete from ${sql.table(catalogTables[catalog])} where tenant_id = ${tenantId}::uuid and id = ${id}::uuid`.execute(trx);
+      await sql`delete from ${sql.table(catalogTables[catalog])} where tenant_id = ${tenantId}::uuid and id = ${id}::uuid ${flowFilter(catalog)}`.execute(trx);
       await this.audit.record(trx, { action: "CATALOG_DELETED", entity: catalogTables[catalog], entityId: id, before });
       return { id };
     });
@@ -139,16 +147,16 @@ export class CatalogsService {
   private validate(kind: CatalogKind, body: CatalogDto, create: boolean) {
     const allowed = kind === "contribution-types"
       ? ["description", "active", "category", "requiresMember", "countsForFees", "countsAsContributor"]
-      : kind === "payment-methods" ? ["description", "active", "kind"] : ["description", "active"];
+      : isMethod(kind) ? ["description", "active", "kind"] : ["description", "active"];
     if (Object.keys(body).some((key) => !allowed.includes(key)) || !Object.keys(body).length ||
-        (create && (!body.description || (kind === "contribution-types" && !body.category) || (kind === "payment-methods" && !body.kind)))) {
+        (create && (!body.description || (kind === "contribution-types" && !body.category) || (isMethod(kind) && !body.kind)))) {
       throw new BadRequestException({ code: "VALIDATION_ERROR", detail: "Campos inválidos para este catálogo." });
     }
   }
 
   private async lockItem(trx: Kysely<Database>, tenantId: string, kind: CatalogKind, id: string) {
     const result = await sql<{ id: string }>`
-      select id from ${sql.table(catalogTables[kind])} where tenant_id = ${tenantId}::uuid and id = ${id}::uuid for update
+      select id from ${sql.table(catalogTables[kind])} where tenant_id = ${tenantId}::uuid and id = ${id}::uuid ${flowFilter(kind)} for update
     `.execute(trx);
     if (!result.rows[0]) throw new NotFoundException({ code: "NOT_FOUND" });
   }
@@ -162,17 +170,17 @@ export class CatalogsService {
   private async findItems(trx: Kysely<Database>, tenantId: string, kind: CatalogKind, id?: string): Promise<CatalogItem[]> {
     const extra = kind === "contribution-types"
       ? sql`, 'category', c.category, 'requiresMember', c.requires_member, 'countsForFees', c.counts_for_fees, 'countsAsContributor', c.counts_as_contributor`
-      : kind === "payment-methods" ? sql`, 'kind', c.kind` : sql``;
+      : isMethod(kind) ? sql`, 'kind', c.kind` : sql``;
     const usage = kind === "member-types" ? sql`(select count(*) from members x where x.tenant_id = c.tenant_id and x.member_type_id = c.id)`
       : kind === "contribution-types" ? sql`(select count(*) from contributions x where x.tenant_id = c.tenant_id and x.contribution_type_id = c.id)`
-      : kind === "payment-methods" ? sql`((select count(*) from contributions x where x.tenant_id = c.tenant_id and x.payment_method_id = c.id)
-           + (select count(*) from expenses x where x.tenant_id = c.tenant_id and x.payment_method_id = c.id))`
+      : kind === "receipt-methods" ? sql`(select count(*) from contributions x where x.tenant_id = c.tenant_id and x.payment_method_id = c.id)`
+      : kind === "payment-methods" ? sql`(select count(*) from expenses x where x.tenant_id = c.tenant_id and x.payment_method_id = c.id)`
       : sql`((select count(*) from expenses x where x.tenant_id = c.tenant_id and x.category_id = c.id)
            + (select count(*) from payables x where x.tenant_id = c.tenant_id and x.category_id = c.id))`;
     const result = await sql<{ item: CatalogItem }>`
       select jsonb_build_object('id', c.id, 'description', c.description, 'active', c.active,
         'usageCount', ${usage} ${extra}) as item from ${sql.table(catalogTables[kind])} c
-       where c.tenant_id = ${tenantId}::uuid and (${id ?? null}::uuid is null or c.id = ${id ?? null}::uuid)
+       where c.tenant_id = ${tenantId}::uuid and (${id ?? null}::uuid is null or c.id = ${id ?? null}::uuid) ${flowFilter(kind, "c")}
        order by c.description, c.id
     `.execute(trx);
     return result.rows.map((row) => row.item);

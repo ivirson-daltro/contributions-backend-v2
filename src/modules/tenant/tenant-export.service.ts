@@ -232,7 +232,7 @@ export class TenantExportService {
         ...(includeMembers ? [{ header: "Membro", key: "member_name", width: 32 } as Column] : []),
         { header: "Tipo", key: "type_description" },
         { header: "Categoria", key: "category_snapshot", labels: CATEGORY_LABELS, width: 20 },
-        { header: "Meio de pagamento", key: "method_description" },
+        { header: "Meio de recebimento", key: "method_description" },
         { header: "Forma", key: "kind_snapshot", labels: KIND_LABELS, width: 14 },
         { header: "Valor", key: "amount", kind: "money" },
         { header: "Observação", key: "observation", width: 36 },
@@ -410,7 +410,8 @@ export class TenantExportService {
           union all
           select 'Tipo de contribuição', description, category, active from contribution_types where tenant_id = ${tenantId}::uuid
           union all
-          select 'Meio de pagamento', description, kind, active from payment_methods where tenant_id = ${tenantId}::uuid
+          select case flow when 'INCOME' then 'Meio de recebimento' else 'Meio de pagamento' end, description, kind, active
+            from payment_methods where tenant_id = ${tenantId}::uuid
           union all
           select 'Categoria de despesa', description, null, active from expense_categories where tenant_id = ${tenantId}::uuid
           order by 1, 2

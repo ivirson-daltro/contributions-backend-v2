@@ -4,7 +4,7 @@
 
 ## F05 — Catálogos
 
-Rotas: `GET/POST /settings/catalogs/:catalog`, `PUT/DELETE /settings/catalogs/:catalog/:id` (`:catalog` ∈ `member-types`, `contribution-types`, `payment-methods`, `expense-categories`). Leitura `catalogs:read`, escrita `catalogs:write`. Listas para formulários: `GET /catalogs/contribution-types`, `/catalogs/payment-methods`, `/catalogs/member-types`.
+Rotas: `GET/POST /settings/catalogs/:catalog`, `PUT/DELETE /settings/catalogs/:catalog/:id` (`:catalog` ∈ `member-types`, `receipt-methods`, `contribution-types`, `payment-methods`, `expense-categories`). Leitura `catalogs:read`, escrita `catalogs:write`. Listas para formulários: `GET /catalogs/contribution-types`, `/catalogs/payment-methods`, `/catalogs/member-types`.
 
 | ID | P | Regra | Dado / Quando | Então | Camada | Hoje |
 |---|---|---|---|---|---|---|
@@ -22,6 +22,11 @@ Rotas: `GET/POST /settings/catalogs/:catalog`, `PUT/DELETE /settings/catalogs/:c
 | CT-CAT-012 | P0 | F05 aceite | Renomear "Dízimo" para "Dízimos e Primícias" | Taxas, contribuintes e obrigatoriedade de membro não mudam (regras dependem das flags, não do texto) | API | — |
 | CT-CAT-013 | P1 | RN-5.3c | Inativar item | Some das listas dos formulários; continua no histórico e nos filtros de relatório | API | — |
 | CT-CAT-014 | P1 | §5.2 nota ¹ | `SEC_A` lê `GET /catalogs/member-types` | `200` | API | — |
+| CT-CAT-015 | P0 | RN-5.6c | Migração dos meios existentes: usado só em contribuições, só em despesas, nos dois e sem uso | Recebimento; pagamento; recebimento + cópia de pagamento com as despesas apontando para a cópia (mesmo `kind_snapshot` e `version`); nos dois cadastros | DB | ✅ `payment-method-flow.test.cjs` |
+| CT-CAT-016 | P0 | RN-5.6c | Mesma descrição como meio de recebimento e de pagamento; repetir no mesmo cadastro | Permitido nos dois; `409` no mesmo cadastro | API | ✅ `payment-method-flow.test.cjs` |
+| CT-CAT-017 | P0 | RN-5.6c | Editar ou excluir um meio de recebimento pela rota de meios de pagamento (e vice-versa) | `404`; nada muda | API | ✅ `payment-method-flow.test.cjs` |
+| CT-CAT-018 | P0 | RN-5.6c | Contribuição com meio de pagamento; despesa ou baixa com meio de recebimento | `422 INVALID_REFERENCE`; o banco também recusa | API/DB | ✅ `payment-method-flow.test.cjs` |
+| CT-CAT-019 | P1 | RN-5.6c, RN-1.2 | Igreja nova | Dinheiro, Pix, Cartão e Transferência nos dois cadastros | DB | ✅ `payment-method-flow.test.cjs` |
 
 ## F06 — Membros
 

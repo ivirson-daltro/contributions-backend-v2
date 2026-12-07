@@ -39,7 +39,7 @@ async function setup() {
     create table user_profiles (user_id uuid primary key, display_name text);
     create table member_types (id uuid primary key default gen_random_uuid(), tenant_id uuid, description text, active boolean default true);
     create table contribution_types (id uuid primary key default gen_random_uuid(), tenant_id uuid, description text, category text, active boolean default true);
-    create table payment_methods (id uuid primary key default gen_random_uuid(), tenant_id uuid, description text, kind text, active boolean default true);
+    create table payment_methods (id uuid primary key default gen_random_uuid(), tenant_id uuid, description text, kind text, active boolean default true, flow text not null default 'INCOME');
     create table expense_categories (id uuid primary key default gen_random_uuid(), tenant_id uuid, description text, active boolean default true);
     create table members (
       id uuid primary key default gen_random_uuid(), tenant_id uuid, name text, member_type_id uuid, status text default 'ACTIVE',

@@ -54,10 +54,13 @@ async function seedTenant(h, tenant) {
   // Catálogos semeados
   const types = list(await call("GET", "/catalogs/contribution-types"));
   const methods = list(await call("GET", "/catalogs/payment-methods"));
+  const receiptMethods = list(await call("GET", "/catalogs/receipt-methods"));
   const memberTypes = list(await call("GET", "/catalogs/member-types"));
   const categories = list(await call("GET", "/settings/catalogs/expense-categories"));
   ids.contributionTypeId = types[0].id;
+  // meio de pagamento (despesas e baixas) e meio de recebimento (contribuições) são cadastros separados
   ids.paymentMethodId = (methods.find((item) => item.kind === "CASH") ?? methods[0]).id;
+  ids.receiptMethodId = (receiptMethods.find((item) => item.kind === "CASH") ?? receiptMethods[0]).id;
   ids.memberTypeId = memberTypes[0].id;
   ids.categoryId = categories[0].id;
   ids.catalogItemId = (await call("POST", "/settings/catalogs/expense-categories", { description: `Categoria ${tenant.key}` })).id;
@@ -82,7 +85,7 @@ async function seedTenant(h, tenant) {
 
   // Contribuição e despesa (com anexo enviado pelo Storage falso)
   const contribution = await call("POST", "/contributions", {
-    contributionTypeId: ids.contributionTypeId, paymentMethodId: ids.paymentMethodId, memberId: ids.memberId,
+    contributionTypeId: ids.contributionTypeId, paymentMethodId: ids.receiptMethodId, memberId: ids.memberId,
     amount: "100.00", occurredOn: date,
   }, { idempotent: true });
   ids.contributionId = contribution.id;

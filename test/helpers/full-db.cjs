@@ -35,14 +35,15 @@ function migrationFiles() {
   return fs.readdirSync(MIGRATIONS_DIR).filter((file) => file.endsWith(".sql")).sort();
 }
 
-async function fullDb() {
+/** `before`: para antes desta migration (ex.: para testar a migração de dados dela) */
+async function fullDb({ before } = {}) {
   const { PGlite } = require("@electric-sql/pglite");
   const { unaccent } = require("@electric-sql/pglite/contrib/unaccent");
   const { pg_trgm } = require("@electric-sql/pglite/contrib/pg_trgm");
   const { citext } = require("@electric-sql/pglite/contrib/citext");
   const db = new PGlite({ extensions: { unaccent, pg_trgm, citext } });
   await db.exec(SUPABASE_STUBS);
-  for (const file of migrationFiles()) {
+  for (const file of migrationFiles().filter((name) => !before || name < before)) {
     try {
       await db.exec(fs.readFileSync(path.join(MIGRATIONS_DIR, file), "utf8"));
     } catch (error) {

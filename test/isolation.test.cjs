@@ -313,9 +313,9 @@ describe("isolamento HTTP, toda rota de igreja", () => {
     const admin = A.users.TENANT_ADMIN;
     const key = () => ({ "idempotency-key": crypto.randomUUID() });
     const cases = [
-      ["POST", "/contributions", { contributionTypeId: a.contributionTypeId, paymentMethodId: a.paymentMethodId, memberId: b.memberId, amount: "1.00", occurredOn: date }, key()],
-      ["POST", "/contributions", { contributionTypeId: b.contributionTypeId, paymentMethodId: a.paymentMethodId, memberId: a.memberId, amount: "1.00", occurredOn: date }, key()],
-      ["POST", "/contributions", { contributionTypeId: a.contributionTypeId, paymentMethodId: b.paymentMethodId, memberId: a.memberId, amount: "1.00", occurredOn: date }, key()],
+      ["POST", "/contributions", { contributionTypeId: a.contributionTypeId, paymentMethodId: a.receiptMethodId, memberId: b.memberId, amount: "1.00", occurredOn: date }, key()],
+      ["POST", "/contributions", { contributionTypeId: b.contributionTypeId, paymentMethodId: a.receiptMethodId, memberId: a.memberId, amount: "1.00", occurredOn: date }, key()],
+      ["POST", "/contributions", { contributionTypeId: a.contributionTypeId, paymentMethodId: b.receiptMethodId, memberId: a.memberId, amount: "1.00", occurredOn: date }, key()],
       ["POST", "/expenses", { description: "x", amount: "1.00", occurredOn: date, categoryId: b.categoryId, paymentMethodId: a.paymentMethodId }, key()],
       ["POST", "/expenses", { description: "x", amount: "1.00", occurredOn: date, categoryId: a.categoryId, paymentMethodId: a.paymentMethodId, attachmentIds: [b.attachmentId] }, key()],
       ["POST", "/payables", { description: "x", categoryId: b.categoryId, amount: "1.00", type: "ONCE", dueDate: date, startDate: date }, key()],

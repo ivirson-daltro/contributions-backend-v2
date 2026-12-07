@@ -64,10 +64,11 @@ const item = sql`jsonb_build_object(
   'version', e.version
 )`;
 
-/** Meio de pagamento ativo da igreja; compartilhado com o pagamento de contas a pagar. */
+/** Meio de pagamento (flow EXPENSE) ativo da igreja; compartilhado com o pagamento de contas a pagar. */
 export async function validatePaymentMethod(trx: Kysely<Database>, tenantId: string, id: string): Promise<void> {
   const result = await sql<{ id: string }>`
-    select id from payment_methods where tenant_id = ${tenantId}::uuid and id = ${id}::uuid and active for share
+    select id from payment_methods
+     where tenant_id = ${tenantId}::uuid and id = ${id}::uuid and flow = 'EXPENSE' and active for share
   `.execute(trx);
   if (!result.rows[0]) {
     throw new UnprocessableEntityException({ code: "INVALID_REFERENCE", detail: "Meio de pagamento inválido ou inativo." });
