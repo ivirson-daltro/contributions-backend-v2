@@ -18,3 +18,6 @@ overrides:
   unzipper@0.10: "^0.12.5"
   # glob 7 sem correção (exceljs > archiver > archiver-utils, só usa glob.sync, compatível)
   glob@7: "^14.0.7"
+  # GHSA-2xrw-5p2q-h55j (via eslint/cosmiconfig e @nestjs/swagger)
+  js-yaml@4: "^4.3.3"
+  js-yaml@5: "^5.5.1"

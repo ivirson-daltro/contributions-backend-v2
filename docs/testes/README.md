@@ -21,6 +21,7 @@ Quando código e especificação discordam, o cenário segue o código e a difer
 | [`04-contas-a-pagar.md`](04-contas-a-pagar.md) | F14 contas, F15 ocorrências, F16 baixa e estorno |
 | [`05-atas-e-documentos.md`](05-atas-e-documentos.md) | F23 arquivos, atas, texto do PDF e busca |
 | [`06-ebd.md`](06-ebd.md) | F24 períodos, classes, alunos, matrículas, aulas, chamada, alertas e anotações |
+| [`08-escala-do-mes.md`](08-escala-do-mes.md) | F25 cultos regulares, escala do mês, ministérios, PDF e perfis |
 | [`07-frontend-e2e.md`](07-frontend-e2e.md) | Testes de tela (Vitest), fluxos ponta a ponta (Playwright) e roteiro de homologação |
 | [`90-divergencias.md`](90-divergencias.md) | Diferenças entre especificação e código, riscos encontrados e decisões pendentes |
 

@@ -70,6 +70,11 @@ async function setup() {
       opening_source text, opening_cash numeric(14,2), cash_on_hand numeric(14,2), adjustment_reason text, notes text,
       closed_at timestamptz, reopened_at timestamptz, reopen_reason text);
     create table cash_on_hand_entries (tenant_id uuid, week_start date, amount numeric(14,2), notes text);
+    create table ministries (id uuid primary key default gen_random_uuid(), tenant_id uuid, description text, active boolean default true);
+    create table regular_services (id uuid primary key default gen_random_uuid(), tenant_id uuid, name text, weekday smallint, starts_at time, active boolean default true, has_message boolean default true, sort_order int default 0);
+    create table schedule_entries (
+      id uuid primary key default gen_random_uuid(), tenant_id uuid, year int, month int, kind text, entry_date date, starts_at time, title text, tag text,
+      ministry_id uuid, leader text, speaker text, notes text, sort_order int default 0);
     create table cash_transfers (tenant_id uuid, direction text, amount numeric(14,2), occurred_on date, notes text, created_at timestamptz default now());
 
     insert into tenants values ('${TENANT}', 'igreja-teste', 'Igreja Teste', '12345678000190', 'America/Sao_Paulo',
@@ -95,6 +100,14 @@ async function setup() {
     insert into monthly_balances (tenant_id, year, month, opening_balance, opening_source, opening_cash) values ('${TENANT}', 2026, 11, 100, 'MANUAL', 50);
     insert into cash_on_hand_entries values ('${TENANT}', '2026-11-01', 80, null);
     insert into cash_transfers (tenant_id, direction, amount, occurred_on) values ('${TENANT}', 'DEPOSIT', 200, '2026-11-03');
+    insert into ministries (id, tenant_id, description) values ('00000000-0000-4000-8000-0000000000f1', '${TENANT}', 'Ministério de oração'),
+                                                           ('00000000-0000-4000-8000-0000000000f2', '${OTHER}', 'Outro');
+    insert into regular_services (tenant_id, name, weekday, starts_at, has_message) values ('${TENANT}', 'Culto da noite', 0, '19:00', false), ('${OTHER}', 'Outro', 3, '20:00', true);
+    insert into schedule_entries (tenant_id, year, month, kind, entry_date, starts_at, title, tag, ministry_id, leader, speaker) values
+      ('${TENANT}', 2026, 11, 'SERVICE', '2026-11-01', '19:00', 'Culto da noite', 'CEIA', null, 'Ir. Fulano', 'Pr. Sicrano'),
+      ('${TENANT}', 2026, 11, 'EVENT', '2026-11-07', null, 'Caminhada de oração', null, '00000000-0000-4000-8000-0000000000f1', null, null),
+      ('${TENANT}', 2026, 11, 'REMINDER', null, null, 'Trazer alimentos', null, null, null, null),
+      ('${OTHER}', 2026, 11, 'EVENT', '2026-11-07', null, 'Outra', null, '00000000-0000-4000-8000-0000000000f2', null, null);
   `);
 
   const base = new Kysely({ dialect: new PostgresDialect({ pool: {} }) }).getExecutor();
@@ -125,7 +138,7 @@ test("gera planilha com uma aba por entidade, isolada por igreja", async () => {
   const workbook = await read(file.buffer);
   assert.deepEqual(workbook.worksheets.map((sheet) => sheet.name), [
     "Resumo", "Membros", "Contribuições", "Despesas", "Contas a pagar", "Parcelas e pagamentos",
-    "Fechamentos mensais", "Saldo em mãos semanal", "Depósitos e saques", "Cadastros auxiliares",
+    "Fechamentos mensais", "Saldo em mãos semanal", "Depósitos e saques", "Escala do mês", "Cultos regulares", "Cadastros auxiliares",
   ]);
 
   const summary = workbook.getWorksheet("Resumo");
@@ -156,7 +169,18 @@ test("gera planilha com uma aba por entidade, isolada por igreja", async () => {
   assert.equal(occurrences.getCell("B2").value, "11/2026");
   assert.equal(occurrences.getCell("H2").value, 1500);
 
-  assert.equal(workbook.getWorksheet("Cadastros auxiliares").rowCount, 5);
+  assert.equal(workbook.getWorksheet("Cadastros auxiliares").rowCount, 6, "inclui o ministério");
+  // escala do mês (F25): só a igreja da requisição
+  const schedule = workbook.getWorksheet("Escala do mês");
+  assert.equal(schedule.rowCount, 4);
+  assert.deepEqual(["A", "C", "D", "E", "F", "G", "H", "I"].map((column) => schedule.getCell(`${column}2`).value ?? null),
+    ["2026-11", "Culto regular", "19:00", "Culto da noite", "CEIA", null, "Ir. Fulano", "Pr. Sicrano"]);
+  // lembrete: sem data, no fim do mês
+  assert.deepEqual(["A", "B", "C", "E"].map((column) => schedule.getCell(`${column}4`).value ?? null), ["2026-11", null, "Lembrete", "Trazer alimentos"]);
+  assert.equal(schedule.getCell("G3").value, "Ministério de oração");
+  const regular = workbook.getWorksheet("Cultos regulares");
+  assert.equal(regular.rowCount, 2);
+  assert.deepEqual(regular.getRow(2).values.slice(1, 6), ["Culto da noite", "Domingo", "19:00", "Não", "Sim"]);
   assert.equal(audits.length, 1);
   assert.equal(audits[0].action, "TENANT_EXPORT_REQUESTED");
   assert.equal(audits[0].after.includeMembers, true);

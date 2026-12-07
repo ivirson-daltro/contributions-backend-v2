@@ -433,7 +433,7 @@ function listRoutes(app) {
 }
 
 // ------------------------------------------------------------------ cenário base: duas igrejas
-const ROLES = ["TENANT_ADMIN", "TREASURER", "SECRETARY", "FISCAL", "PRESIDENT", "EBD_SUPERINTENDENT", "EBD_TEACHER"];
+const ROLES = ["TENANT_ADMIN", "TREASURER", "SECRETARY", "FISCAL", "PRESIDENT", "EBD_SUPERINTENDENT", "EBD_TEACHER", "RELIGIOUS_EDUCATION"];
 
 const FAKE_TOTP_CODE = "123456";
 const FAKE_TOTP_SECRET = "JBSWY3DPEHPK3PXP";

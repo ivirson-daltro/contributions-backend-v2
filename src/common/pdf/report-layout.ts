@@ -47,7 +47,8 @@ export function letterheadLines(header: LetterheadColumns): Content[] {
 export function reportHeader(
   header: ReportHeader,
   title: string,
-  period: string,
+  /** `null`: sem a linha "Período" (ex.: calendário do mês, que já diz o mês no título) */
+  period: string | null,
   issuer: string,
   generatedAt: Date,
 ): Content[] {
@@ -62,7 +63,7 @@ export function reportHeader(
     { text: title, style: "title" },
     {
       columns: [
-        { width: "*", text: `Período: ${period}`, bold: true },
+        { width: "*", text: period ? `Período: ${period}` : "", bold: true },
         {
           width: "auto",
           text: `Emitido por: ${issuer}, em ${new Intl.DateTimeFormat("pt-BR", {

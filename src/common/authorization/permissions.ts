@@ -37,6 +37,8 @@ export const ROLE_PERMISSIONS = {
     "ebd:lookup-members",
     "ebd:settings",
     "ebd:edit-member",
+    "schedule:read",
+    "schedule:write",
   ],
   TREASURER: [
     "dashboard:read",
@@ -60,8 +62,9 @@ export const ROLE_PERMISSIONS = {
     "payables:read",
     "payables:write",
     "documents:read",
+    "schedule:read",
   ],
-  /** Membresia, atas e documentos; o painel e a EBD só para consulta */
+  /** Membresia, atas e documentos; o painel, a EBD e a escala do mês só para consulta */
   SECRETARY: [
     "dashboard:read",
     "members:read-list",
@@ -73,6 +76,7 @@ export const ROLE_PERMISSIONS = {
     "documents:write",
     "ebd:read",
     "ebd:report",
+    "schedule:read",
   ],
   FISCAL: [
     "dashboard:read",
@@ -84,6 +88,7 @@ export const ROLE_PERMISSIONS = {
     "payables:read",
     "documents:read",
     "audit:read",
+    "schedule:read",
   ],
   PRESIDENT: [
     "dashboard:read",
@@ -101,6 +106,8 @@ export const ROLE_PERMISSIONS = {
     "ebd:read",
     "ebd:notes-read-all",
     "ebd:report",
+    "schedule:read",
+    "schedule:write",
   ],
   /** EBD: vê e gerencia toda a escola (classes, períodos, alunos, chamadas, anotações) */
   EBD_SUPERINTENDENT: [
@@ -116,6 +123,8 @@ export const ROLE_PERMISSIONS = {
   ],
   /** EBD: só as classes em que está atribuído (o recorte por classe é feito pela API) */
   EBD_TEACHER: ["ebd:read", "ebd:attendance", "ebd:notes", "ebd:report"],
+  /** Educação religiosa: monta a escala do mês (cultos regulares, atividades e lembretes) */
+  RELIGIOUS_EDUCATION: ["schedule:read", "schedule:write"],
 } as const;
 
 /** Perfis que enxergam todas as classes da EBD; os demais (EBD_TEACHER) só as próprias */

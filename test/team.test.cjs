@@ -142,7 +142,7 @@ test("ciclo real: lista, convites, perfis, situação, vínculo e proteção do 
     ["Ricardo Almeida", "ricardo@exemplo.com", ["FISCAL", "TREASURER"], true, false],
   ]);
   // MFA para os perfis que alteram algo; o fiscal (só consulta) fica de fora
-  assert.deepEqual(overview.requireMfaRoles, ["TENANT_ADMIN", "TREASURER", "SECRETARY", "PRESIDENT", "EBD_SUPERINTENDENT", "EBD_TEACHER"]);
+  assert.deepEqual(overview.requireMfaRoles, ["TENANT_ADMIN", "TREASURER", "SECRETARY", "PRESIDENT", "EBD_SUPERINTENDENT", "EBD_TEACHER", "RELIGIOUS_EDUCATION"]);
   assert.equal(overview.invitationTtlDays, 7);
 
   // Convite: token só aparece uma vez, banco guarda o hash

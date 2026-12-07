@@ -5,10 +5,11 @@ import { AuditService } from "../../common/audit/audit.service";
 import { Database, TenantTransactions } from "../../common/database/database.module";
 import { CatalogDto, FeeRulesDto } from "./catalogs.dto";
 
-type CatalogKind = "member-types" | "contribution-types" | "payment-methods" | "receipt-methods" | "expense-categories";
+type CatalogKind = "member-types" | "contribution-types" | "payment-methods" | "receipt-methods" | "expense-categories" | "ministries";
 const catalogTables: Record<CatalogKind, string> = {
   "member-types": "member_types", "contribution-types": "contribution_types",
   "payment-methods": "payment_methods", "receipt-methods": "payment_methods", "expense-categories": "expense_categories",
+  ministries: "ministries",
 };
 /** Meios de pagamento (despesas e baixas) e de recebimento (contribuições) dividem a tabela, separados por flow */
 const METHOD_FLOW: Partial<Record<CatalogKind, "INCOME" | "EXPENSE">> = {
@@ -175,6 +176,7 @@ export class CatalogsService {
       : kind === "contribution-types" ? sql`(select count(*) from contributions x where x.tenant_id = c.tenant_id and x.contribution_type_id = c.id)`
       : kind === "receipt-methods" ? sql`(select count(*) from contributions x where x.tenant_id = c.tenant_id and x.payment_method_id = c.id)`
       : kind === "payment-methods" ? sql`(select count(*) from expenses x where x.tenant_id = c.tenant_id and x.payment_method_id = c.id)`
+      : kind === "ministries" ? sql`(select count(*) from schedule_entries x where x.tenant_id = c.tenant_id and x.ministry_id = c.id)`
       : sql`((select count(*) from expenses x where x.tenant_id = c.tenant_id and x.category_id = c.id)
            + (select count(*) from payables x where x.tenant_id = c.tenant_id and x.category_id = c.id))`;
     const result = await sql<{ item: CatalogItem }>`

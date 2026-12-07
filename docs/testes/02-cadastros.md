@@ -4,7 +4,7 @@
 
 ## F05 — Catálogos
 
-Rotas: `GET/POST /settings/catalogs/:catalog`, `PUT/DELETE /settings/catalogs/:catalog/:id` (`:catalog` ∈ `member-types`, `receipt-methods`, `contribution-types`, `payment-methods`, `expense-categories`). Leitura `catalogs:read`, escrita `catalogs:write`. Listas para formulários: `GET /catalogs/contribution-types`, `/catalogs/payment-methods`, `/catalogs/member-types`.
+Rotas: `GET/POST /settings/catalogs/:catalog`, `PUT/DELETE /settings/catalogs/:catalog/:id` (`:catalog` ∈ `member-types`, `receipt-methods`, `contribution-types`, `payment-methods`, `expense-categories`, `ministries` — ministérios responsáveis pelas programações da escala, F25). Leitura `catalogs:read`, escrita `catalogs:write`. Listas para formulários: `GET /catalogs/contribution-types`, `/catalogs/payment-methods`, `/catalogs/member-types`.
 
 | ID | P | Regra | Dado / Quando | Então | Camada | Hoje |
 |---|---|---|---|---|---|---|

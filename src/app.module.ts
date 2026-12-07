@@ -21,6 +21,7 @@ import { ProfileModule } from "./modules/profile/profile.module";
 import { AuditLogModule } from "./modules/audit/audit.module";
 import { DocumentsModule } from "./modules/documents/documents.module";
 import { EbdModule } from "./modules/ebd/ebd.module";
+import { ScheduleModule } from "./modules/schedule/schedule.module";
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { EbdModule } from "./modules/ebd/ebd.module";
     AuditLogModule,
     DocumentsModule,
     EbdModule,
+    ScheduleModule,
     HealthModule,
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),
   ],

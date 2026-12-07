@@ -41,7 +41,7 @@ test("secretário: membresia, atas e documentos; painel e EBD só para consulta 
 });
 
 test("sem ajuste vale exatamente o padrão do perfil, inclusive as nuances", () => {
-  for (const role of ["TENANT_ADMIN", "TREASURER", "SECRETARY", "FISCAL", "PRESIDENT", "EBD_SUPERINTENDENT", "EBD_TEACHER"]) {
+  for (const role of ["TENANT_ADMIN", "TREASURER", "SECRETARY", "FISCAL", "PRESIDENT", "RELIGIOUS_EDUCATION", "EBD_SUPERINTENDENT", "EBD_TEACHER"]) {
     assert.deepEqual(sorted(permissionsForRole(role, {})), sorted(permissionsForRoles([role])), role);
     assert.deepEqual(resolvePermissions([role]), permissionsForRoles([role]), role);
   }
@@ -214,11 +214,13 @@ test("migração: tabela com RLS por igreja e leitura nas igrejas do usuário", 
 });
 
 test("MFA para os perfis que fazem escrita, seguindo os ajustes da igreja", () => {
-  assert.deepEqual(mfaRoles(), ["TENANT_ADMIN", "TREASURER", "SECRETARY", "PRESIDENT", "EBD_SUPERINTENDENT", "EBD_TEACHER"]);
+  assert.deepEqual(mfaRoles(), ["TENANT_ADMIN", "TREASURER", "SECRETARY", "PRESIDENT", "EBD_SUPERINTENDENT", "EBD_TEACHER", "RELIGIOUS_EDUCATION"]);
   assert.equal(requiresMfa(permissionsForRole("FISCAL")), false);
   // liberar escrita para o fiscal passa a exigir MFA; tirar toda a escrita do secretário dispensa
   assert.ok(mfaRoles({ FISCAL: { expenses: "WRITE" } }).includes("FISCAL"));
   assert.ok(!mfaRoles({ SECRETARY: { members: "READ", documents: "READ" } }).includes("SECRETARY"));
+  // a escala do mês também é escrita (F25)
+  assert.ok(mfaRoles({ FISCAL: { schedule: "WRITE" } }).includes("FISCAL"));
   // contexto da requisição já resolve a exigência
   const context = new TenantContext();
   context.run("req", () => {
@@ -227,4 +229,15 @@ test("MFA para os perfis que fazem escrita, seguindo os ajustes da igreja", () =
     context.setTenant({ tenantId: "t", userId: "u", roles: ["FISCAL"], roleAccess: { FISCAL: { payables: "WRITE" } } });
     assert.equal(context.current().mfaRequired, true);
   });
+});
+
+test("escala do mês: presidente e educação religiosa alteram; secretário, tesoureiro e fiscal consultam", () => {
+  assert.deepEqual(
+    ["TENANT_ADMIN", "PRESIDENT", "RELIGIOUS_EDUCATION", "SECRETARY", "TREASURER", "FISCAL", "EBD_SUPERINTENDENT", "EBD_TEACHER"]
+      .map((role) => defaultLevel(role, "schedule")),
+    ["WRITE", "WRITE", "WRITE", "READ", "READ", "READ", "NONE", "NONE"],
+  );
+  // o perfil novo só enxerga a escala por padrão; a igreja libera o resto em "Acesso dos perfis"
+  assert.deepEqual(sorted(permissionsForRoles(["RELIGIOUS_EDUCATION"])), ["schedule:read", "schedule:write"]);
+  assert.ok(permissionsForRole("RELIGIOUS_EDUCATION", { RELIGIOUS_EDUCATION: { members: "READ" } }).includes("members:read-list"));
 });

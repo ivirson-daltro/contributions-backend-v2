@@ -18,7 +18,7 @@ after(async () => {
 
 test("perfis com escrita exigem aal2; o fiscal (só consulta) entra com aal1", async () => {
   const tenant = h.tenants.A;
-  for (const role of ["TENANT_ADMIN", "TREASURER", "SECRETARY", "PRESIDENT", "EBD_SUPERINTENDENT", "EBD_TEACHER"]) {
+  for (const role of ["TENANT_ADMIN", "TREASURER", "SECRETARY", "PRESIDENT", "RELIGIOUS_EDUCATION", "EBD_SUPERINTENDENT", "EBD_TEACHER"]) {
     const response = await h.request("GET", "/me", { as: tenant.users[role], tenant, aal: "aal1" });
     assert.equal(response.status, 200, `${role}: /me fica liberado para levar a pessoa à tela de MFA`);
     assert.deepEqual(response.data.mfa, { required: true, satisfied: false }, role);

@@ -49,6 +49,9 @@ const OPENING_SOURCE_LABELS: Record<string, string> = {
   MANUAL: "Manual", CARRIED_OVER: "Transportado", ADJUSTED: "Ajustado",
 };
 const DIRECTION_LABELS: Record<string, string> = { DEPOSIT: "Depósito", WITHDRAWAL: "Saque" };
+const WEEKDAY_LABELS: Record<string, string> = {
+  0: "Domingo", 1: "Segunda-feira", 2: "Terça-feira", 3: "Quarta-feira", 4: "Quinta-feira", 5: "Sexta-feira", 6: "Sábado",
+};
 
 const MONEY_FORMAT = '"R$" #,##0.00;[Red]-"R$" #,##0.00';
 const HEADER_FILL: ExcelJS.Fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1F2937" } };
@@ -406,6 +409,47 @@ export class TenantExportService {
     });
 
     sheets.push({
+      name: "Escala do mês",
+      columns: [
+        { header: "Mês", key: "period", width: 9 },
+        { header: "Data", key: "entry_date", kind: "date" },
+        { header: "Tipo", key: "kind", labels: { SERVICE: "Culto regular", EVENT: "Atividade", REMINDER: "Lembrete" }, width: 16 },
+        { header: "Horário", key: "starts_at", width: 9 },
+        { header: "Culto / atividade / lembrete", key: "title", width: 30 },
+        { header: "Destaque", key: "tag", width: 12 },
+        { header: "Responsável", key: "ministry", width: 24 },
+        { header: "Dirigente", key: "leader", width: 26 },
+        { header: "Mensagem / preletor", key: "speaker", width: 26 },
+        { header: "Observações", key: "notes", width: 30 },
+      ],
+      rows: await rows(sql`
+        select e.year || '-' || lpad(e.month::text, 2, '0') as period, e.entry_date::text, e.kind, to_char(e.starts_at, 'HH24:MI') as starts_at, e.title, e.tag,
+               m.description as ministry, e.leader, e.speaker, e.notes
+          from schedule_entries e
+          left join ministries m on m.tenant_id = e.tenant_id and m.id = e.ministry_id
+         where e.tenant_id = ${tenantId}::uuid
+         order by e.year, e.month, e.entry_date nulls last, e.starts_at nulls first, e.sort_order
+      `),
+    });
+
+    sheets.push({
+      name: "Cultos regulares",
+      columns: [
+        { header: "Culto", key: "name", width: 28 },
+        { header: "Dia da semana", key: "weekday", labels: WEEKDAY_LABELS, width: 16 },
+        { header: "Horário", key: "starts_at", width: 9 },
+        { header: "Tem mensagem", key: "has_message", kind: "bool", width: 14 },
+        { header: "Ativo", key: "active", kind: "bool", width: 9 },
+      ],
+      rows: await rows(sql`
+        select name, weekday::text, to_char(starts_at, 'HH24:MI') as starts_at, has_message, active
+          from regular_services
+         where tenant_id = ${tenantId}::uuid
+         order by sort_order, weekday, starts_at
+      `),
+    });
+
+    sheets.push({
       name: "Cadastros auxiliares",
       columns: [
         { header: "Cadastro", key: "catalog", width: 22 },
@@ -423,6 +467,8 @@ export class TenantExportService {
             from payment_methods where tenant_id = ${tenantId}::uuid
           union all
           select 'Categoria de despesa', description, null, active from expense_categories where tenant_id = ${tenantId}::uuid
+          union all
+          select 'Ministério', description, null, active from ministries where tenant_id = ${tenantId}::uuid
           order by 1, 2
         `)
       ).map((row) => ({

@@ -36,7 +36,7 @@ Pipeline de uma requisição (código atual): `JwtAuthGuard` → `TenantGuard` �
 
 | ID | P | Regra | Dado / Quando | Então | Camada | Hoje |
 |---|---|---|---|---|---|---|
-| CT-TRV-030 | P0 | RN-2.3, D-07 | Cada perfil com escrita pelo padrão (`TENANT_ADMIN`, `TREASURER`, `SECRETARY`, `PRESIDENT`, `EBD_SUPERINTENDENT`, `EBD_TEACHER`) com JWT `aal1` chama rota de negócio | `403 MFA_REQUIRED`; `GET /me` continua liberado e traz `mfa: { required: true, satisfied: false }` | API | ✅ `mfa.test.cjs` |
+| CT-TRV-030 | P0 | RN-2.3, D-07 | Cada perfil com escrita pelo padrão (`TENANT_ADMIN`, `TREASURER`, `SECRETARY`, `PRESIDENT`, `RELIGIOUS_EDUCATION`, `EBD_SUPERINTENDENT`, `EBD_TEACHER`) com JWT `aal1` chama rota de negócio | `403 MFA_REQUIRED`; `GET /me` continua liberado e traz `mfa: { required: true, satisfied: false }` | API | ✅ `mfa.test.cjs` |
 | CT-TRV-031 | P0 | RN-2.3 | Mesmo caso com JWT `aal2` | Passa | API | ✅ (todas as suítes da API usam `aal2`) |
 | CT-TRV-032 | P1 | RN-2.3 | `FISCAL_A` (só consulta) com `aal1` | Passa; `/me` com e sem igreja traz `mfa.required = false` | API | ✅ `mfa.test.cjs` |
 | CT-TRV-033 | P1 | RN-2.3 | Igreja libera “ver e alterar” ao FISCAL em algum módulo; depois volta ao padrão | Com o ajuste, `FISCAL` `aal1` recebe `403 MFA_REQUIRED` e a equipe (`GET /team`) lista o FISCAL entre os perfis com MFA; sem o ajuste, passa de novo | API | ✅ `mfa.test.cjs`, `role-access.test.cjs` |
@@ -49,47 +49,51 @@ Pipeline de uma requisição (código atual): `JwtAuthGuard` → `TenantGuard` �
 
 ### 4.1 Permissões padrão por perfil (código atual, sem ajustes da igreja)
 
-| Permissão | ADMIN | TES | SEC | FIS | PRE | SUP | PROF |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| `dashboard:read` | ✔ | ✔ | ✔ | ✔ | ✔ | | |
-| `fees:calculate` | ✔ | ✔ | | | | | |
-| `members:read-list` | ✔ | ✔ | ✔ | ✔ | ✔ | | |
-| `members:read-detail` | ✔ | ✔ | ✔ | | ✔ | | |
-| `members:manage` | ✔ | ✔ | ✔ | | | | |
-| `members:write` | ✔ | | ✔ | | | | |
-| `contributors-report:read` | ✔ | | | | ✔ | | |
-| `users:manage` | ✔ | | | | | | |
-| `catalogs:read` | ✔ | ✔ | ✔ | ✔ | ✔ | | |
-| `catalogs:write` | ✔ | ✔ | | | | | |
-| `contributions:read` | ✔ | ✔ | | ✔ | ✔ | | |
-| `contributions:write` | ✔ | ✔ | | | | | |
-| `contributions-report:generate` | ✔ | ✔ | | | | | |
-| `expenses:read` | ✔ | ✔ | | ✔ | ✔ | | |
-| `expenses:write` | ✔ | ✔ | | | | | |
-| `expenses-report:generate` | ✔ | ✔ | | | | | |
-| `month:read` | ✔ | ✔ | | ✔ | ✔ | | |
-| `month:set-opening-balance` | ✔ | ✔ | | | | | |
-| `month:set-cash-on-hand` | ✔ | ✔ | | | | | |
-| `month:close` | ✔ | ✔ | | | | | |
-| `month:reopen` | ✔ | ✔ | | | ✔ | | |
-| `payables:read` | ✔ | ✔ | | ✔ | ✔ | | |
-| `payables:write` | ✔ | ✔ | | | | | |
-| `documents:read` | ✔ | ✔ | ✔ | ✔ | ✔ | | |
-| `documents:write` | ✔ | | ✔ | | | | |
-| `audit:read` | ✔ | | | ✔ | ✔ | | |
-| `tenant-settings:write` | ✔ | | | | | | |
-| `data:export` | ✔ | | | | | | |
-| `ebd:read` | ✔ | | ✔ | | ✔ | ✔ | ✔ |
-| `ebd:manage` | ✔ | | | | | ✔ | |
-| `ebd:attendance` | ✔ | | | | | ✔ | ✔ |
-| `ebd:notes` | ✔ | | | | | ✔ | ✔ |
-| `ebd:notes-read-all` | ✔ | | | | ✔ | ✔ | |
-| `ebd:report` | ✔ | | ✔ | | ✔ | ✔ | ✔ |
-| `ebd:lookup-members` | ✔ | | | | | ✔ | |
-| `ebd:settings` | ✔ | | | | | ✔ | |
-| `ebd:edit-member` | ✔ | | | | | ✔ | |
+| Permissão | ADMIN | TES | SEC | FIS | PRE | SUP | PROF | EDU |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:| :-: |
+| `dashboard:read` | ✔ | ✔ | ✔ | ✔ | ✔ | | | |
+| `fees:calculate` | ✔ | ✔ | | | | | | |
+| `members:read-list` | ✔ | ✔ | ✔ | ✔ | ✔ | | | |
+| `members:read-detail` | ✔ | ✔ | ✔ | | ✔ | | | |
+| `members:manage` | ✔ | ✔ | ✔ | | | | | |
+| `members:write` | ✔ | | ✔ | | | | | |
+| `contributors-report:read` | ✔ | | | | ✔ | | | |
+| `users:manage` | ✔ | | | | | | | |
+| `catalogs:read` | ✔ | ✔ | ✔ | ✔ | ✔ | | | |
+| `catalogs:write` | ✔ | ✔ | | | | | | |
+| `contributions:read` | ✔ | ✔ | | ✔ | ✔ | | | |
+| `contributions:write` | ✔ | ✔ | | | | | | |
+| `contributions-report:generate` | ✔ | ✔ | | | | | | |
+| `expenses:read` | ✔ | ✔ | | ✔ | ✔ | | | |
+| `expenses:write` | ✔ | ✔ | | | | | | |
+| `expenses-report:generate` | ✔ | ✔ | | | | | | |
+| `month:read` | ✔ | ✔ | | ✔ | ✔ | | | |
+| `month:set-opening-balance` | ✔ | ✔ | | | | | | |
+| `month:set-cash-on-hand` | ✔ | ✔ | | | | | | |
+| `month:close` | ✔ | ✔ | | | | | | |
+| `month:reopen` | ✔ | ✔ | | | ✔ | | | |
+| `payables:read` | ✔ | ✔ | | ✔ | ✔ | | | |
+| `payables:write` | ✔ | ✔ | | | | | | |
+| `documents:read` | ✔ | ✔ | ✔ | ✔ | ✔ | | | |
+| `documents:write` | ✔ | | ✔ | | | | | |
+| `schedule:read` | ✔ | ✔ | ✔ | ✔ | ✔ | | | ✔ |
+| `schedule:write` | ✔ | | | | ✔ | | | ✔ |
+| `audit:read` | ✔ | | | ✔ | ✔ | | | |
+| `tenant-settings:write` | ✔ | | | | | | | |
+| `data:export` | ✔ | | | | | | | |
+| `ebd:read` | ✔ | | ✔ | | ✔ | ✔ | ✔ | |
+| `ebd:manage` | ✔ | | | | | ✔ | | |
+| `ebd:attendance` | ✔ | | | | | ✔ | ✔ | |
+| `ebd:notes` | ✔ | | | | | ✔ | ✔ | |
+| `ebd:notes-read-all` | ✔ | | | | ✔ | ✔ | | |
+| `ebd:report` | ✔ | | ✔ | | ✔ | ✔ | ✔ | |
+| `ebd:lookup-members` | ✔ | | | | | ✔ | | |
+| `ebd:settings` | ✔ | | | | | ✔ | | |
+| `ebd:edit-member` | ✔ | | | | | ✔ | | |
 
-Secretário (decisão de 03/12/2026): membresia, atas e documentos; painel e EBD **só para consulta**; sem contribuições.
+Secretário (decisão de 03/12/2026): membresia, atas e documentos; painel e EBD **só para consulta**; sem contribuições. Escala do mês só para consulta (07/12/2026).
+
+EDU = `RELIGIOUS_EDUCATION`, perfil “Educação religiosa” (decisão de 07/12/2026): pelo padrão só a escala do mês, com escrita; a igreja libera os demais módulos em “Acesso dos perfis”.
 
 ### 4.1.1 Ajustes de acesso por igreja
 
@@ -105,6 +109,7 @@ O administrador da igreja ajusta, por perfil e módulo, o nível de acesso na te
 | `payables` | `payables:read` | `payables:write` |
 | `fees` | `fees:calculate` | — |
 | `documents` | `documents:read` | `documents:write` |
+| `schedule` | `schedule:read` | `schedule:write` |
 | `ebd` | `ebd:read`, `ebd:report` (+ `ebd:notes-read-all` se o padrão tiver) | `ebd:manage`, `ebd:attendance`, `ebd:notes`, `ebd:lookup-members`, `ebd:edit-member`, `ebd:settings` |
 | `audit` | `audit:read` | — |
 
@@ -141,6 +146,8 @@ Regras: sem ajuste vale **exatamente** o padrão (com as nuances, ex.: tesoureir
 | `users:manage` | `GET /team`, `POST /team/invitations`, `POST /team/invitations/:id/resend`, `POST /team/invitations/:id/revoke`, `PUT /team/users/:id/roles`, `PUT /team/users/:id/status`, `PUT /team/users/:id/member` |
 | `documents:read` | `GET /documents`, `GET /documents/:fileId`, `GET /documents/:fileId/url`, `GET /documents/minutes`, `GET /documents/minutes/:id`, `GET /documents/minutes/search` |
 | `documents:write` | `POST /documents/uploads`, `POST /documents/:fileId/confirm`, `GET /documents/:fileId/text`, `POST /documents/:fileId/minutes`, `DELETE /documents/:fileId`, `PUT /documents/minutes/:id`, `POST /documents/minutes/:id/confirm`, `DELETE /documents/minutes/:id` |
+| `schedule:read` | `GET /schedule/:year/:month`, `GET /schedule/:year/:month/report` |
+| `schedule:write` | `PUT /schedule/:year/:month` |
 | `ebd:read` | `GET /ebd/periods`, `GET /ebd/classes`, `GET /ebd/classes/:id`, `GET /ebd/students`, `GET /ebd/students/:id`, `GET /ebd/lessons`, `GET /ebd/lessons/:id`, `GET /ebd/settings`, `GET /ebd/students/:id/notes` |
 | `ebd:manage` | `POST/PUT /ebd/periods…`, `POST /ebd/periods/:id/{activate,close,reopen}`, `GET /ebd/teacher-options`, `POST/PUT /ebd/classes…`, `PUT /ebd/classes/:id/teachers`, `POST/PUT /ebd/students…`, `POST /ebd/enrollments`, `POST /ebd/enrollments/:id/{transfer,withdraw}` |
 | `ebd:attendance` | `POST /ebd/lessons`, `PUT /ebd/lessons/:id`, `POST /ebd/lessons/:id/{hold,cancel}`, `PUT /ebd/lessons/:id/attendance` |
@@ -179,7 +186,7 @@ Suíte: `backend/test/isolation.test.cjs` (API real e banco em memória com toda
 |---|---|---|---|---|---|---|
 | CT-TRV-050 | P0 | §4.4 | Para **cada rota com `:id`** (membro, contribuição, despesa, anexo, conta, ocorrência, pagamento, arquivo, ata, período, classe, aluno, matrícula, aula, anotação, auditoria, convite, usuário): `ADMIN_A` usa ID existente na igreja B | `404` (código da entidade ou `NOT_FOUND`), nunca `403`, nunca dado de B; impressão digital dos dados de B (linhas e Storage) inalterada | API | ✅ `isolation.test.cjs` (todas as rotas com id, GET e escrita) |
 | CT-TRV-051 | P0 | §4.4 | Referência cruzada: contribuição da igreja A com `memberId`, `contributionTypeId` ou `paymentMethodId` de B | `422 INVALID_REFERENCE` ou `404`; nada gravado | API | ✅ `isolation.test.cjs` |
-| CT-TRV-052 | P0 | §4.4 | Idem para despesa (categoria/meio de B), conta a pagar (categoria de B), matrícula EBD (aluno/classe de B), professor de classe (associação de B), vínculo de membro na equipe | `422 INVALID_REFERENCE` ou `404` | API | ✅ `isolation.test.cjs` |
+| CT-TRV-052 | P0 | §4.4 | Idem para despesa (categoria/meio de B), conta a pagar (categoria de B), matrícula EBD (aluno/classe de B), professor de classe (associação de B), escala do mês (ministério ou culto regular de B), vínculo de membro na equipe | `422 INVALID_REFERENCE` ou `404` | API | ✅ `isolation.test.cjs` |
 | CT-TRV-053 | P0 | §4.4 | SQL como `ibg_api` com `app.tenant_id = A`: `select` em cada tabela com `tenant_id` | Zero linhas de B | DB | ✅ `isolation.test.cjs` (todas as tabelas do catálogo), `etl/tests` |
 | CT-TRV-054 | P0 | §4.4 | SQL como `ibg_api` com `app.tenant_id = A`: `insert`/`update`/`delete` com `tenant_id = B` | Falha (RLS) ou nenhuma linha afetada | DB | ✅ `isolation.test.cjs` |
 | CT-TRV-055 | P0 | §4.4 | Listas e totais (`meta.totals`, painel, relatórios PDF, exportação, busca de atas, alertas da EBD) com dados nas duas igrejas | Só valores da igreja da requisição | API | ✅ `isolation.test.cjs` (cada GET de igreja com o cabeçalho de B e usuário de A → 404) e ◐ conteúdo (`dashboard-income`, `contributors`, `tenant-export`, `documents`); E2E `access.e2e.ts` |

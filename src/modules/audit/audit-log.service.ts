@@ -60,7 +60,7 @@ export interface AuditDetail extends AuditEntry {
 /** Entidades cujo log grava o próprio registro (completo ou em partes), permitindo montar o retrato */
 const SNAPSHOT_ENTITIES = new Set([
   "contribution", "expense", "member", "payable", "payable_occurrence", "payment", "membership", "invitation",
-  "tenant_settings", "member_types", "contribution_types", "payment_methods", "expense_categories",
+  "tenant_settings", "member_types", "contribution_types", "payment_methods", "expense_categories", "ministries",
 ]);
 const CREATE_ACTION = /(_CREATED|\.created)$/;
 const DELETE_ACTION = /(_DELETED)$/;

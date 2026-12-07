@@ -152,6 +152,19 @@ async function seedTenant(h, tenant) {
   ids.noteId = (await call("POST", `/ebd/students/${ids.studentId}/notes`, { kind: "GENERAL", note: "Acompanhar" })).id;
   await call("PUT", "/ebd/settings", { absenceAlertMin: 4 });
 
+  // Escala do mês (F25): ministério, culto regular e um mês com culto escalado e programação
+  ids.ministryId = (await call("POST", "/settings/catalogs/ministries", { description: `Ministério de oração ${tenant.key}` })).id;
+  const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+  const services = await call("PUT", "/settings/regular-services", { services: [{ name: "Culto da noite", weekday, startsAt: "19:30", active: true }] });
+  ids.regularServiceId = services[0].id;
+  ids.scheduleYear = Number(date.slice(0, 4));
+  ids.scheduleMonth = Number(date.slice(5, 7));
+  await call("PUT", `/schedule/${ids.scheduleYear}/${ids.scheduleMonth}`, {
+    version: 0, notes: "Encontro das organizações: sexta-feira",
+    services: [{ date, regularServiceId: ids.regularServiceId, leader: `Dirigente ${tenant.key}`, speaker: "Pastor" }],
+    events: [{ date, title: "Caminhada de oração", ministryId: ids.ministryId }],
+  });
+
   // Logo (Storage) e cartão do painel
   await uploadLogo(h, tenant, admin);
 

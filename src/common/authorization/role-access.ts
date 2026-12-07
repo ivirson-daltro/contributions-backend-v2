@@ -15,7 +15,7 @@ export const ACCESS_LEVELS = ["NONE", "READ", "WRITE"] as const;
 export type AccessLevel = (typeof ACCESS_LEVELS)[number];
 
 export const CONFIGURABLE_ROLES = [
-  "TREASURER", "SECRETARY", "FISCAL", "PRESIDENT", "EBD_SUPERINTENDENT", "EBD_TEACHER",
+  "TREASURER", "SECRETARY", "FISCAL", "PRESIDENT", "EBD_SUPERINTENDENT", "EBD_TEACHER", "RELIGIOUS_EDUCATION",
 ] as const satisfies readonly TenantRole[];
 export type ConfigurableRole = (typeof CONFIGURABLE_ROLES)[number];
 
@@ -48,6 +48,7 @@ export const ACCESS_MODULES = {
     write: ["ebd:manage", "ebd:attendance", "ebd:notes", "ebd:lookup-members", "ebd:edit-member", "ebd:settings"],
     extras: ["ebd:notes-read-all"],
   },
+  schedule: { read: ["schedule:read"], write: ["schedule:write"] },
   audit: { read: ["audit:read"], write: [] },
 } as const satisfies Record<string, AccessModule>;
 

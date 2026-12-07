@@ -312,6 +312,8 @@ describe("isolamento HTTP, toda rota de igreja", () => {
     const date = today();
     const admin = A.users.TENANT_ADMIN;
     const key = () => ({ "idempotency-key": crypto.randomUUID() });
+    const schedulePath = `/schedule/${a.scheduleYear}/${a.scheduleMonth}`;
+    const scheduleVersion = (await h.request("GET", schedulePath, { as: admin, tenant: A })).data.version;
     const cases = [
       ["POST", "/contributions", { contributionTypeId: a.contributionTypeId, paymentMethodId: a.receiptMethodId, memberId: b.memberId, amount: "1.00", occurredOn: date }, key()],
       ["POST", "/contributions", { contributionTypeId: b.contributionTypeId, paymentMethodId: a.receiptMethodId, memberId: a.memberId, amount: "1.00", occurredOn: date }, key()],
@@ -327,6 +329,8 @@ describe("isolamento HTTP, toda rota de igreja", () => {
       ["POST", "/ebd/lessons", { classId: b.classId, periodId: a.periodId, lessonDate: date }, {}],
       ["PUT", `/ebd/classes/${a.classId}/teachers`, { teachers: [{ memberId: b.teacherMemberId, role: "TEACHER" }] }, {}],
       ["POST", "/ebd/lessons", { classId: a.classId, periodId: a.periodId, lessonDate: date, taughtByMemberId: b.teacherMemberId }, {}],
+      ["PUT", schedulePath, { version: scheduleVersion, services: [], events: [{ date, title: "Cruzado", ministryId: b.ministryId }] }, {}],
+      ["PUT", schedulePath, { version: scheduleVersion, services: [{ date, regularServiceId: b.regularServiceId, leader: "Cruzado" }], events: [] }, {}],
     ];
     const before = await fingerprintB();
     const problems = [];
