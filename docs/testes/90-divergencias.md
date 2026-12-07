@@ -45,7 +45,7 @@ Mudança de comportamento nas telas que acompanha o D1: menu, guarda de rota e e
 | D23 | Excluir conta a pagar | Especificação: só inativar (RN-14.4) |
 | D24 | Exportação dos dados da igreja | Especificação: planilha XLSX gerada na hora (RN-1.5) |
 | D26 | Cobrança e planos (F22) | Mantida como fase posterior |
-| D27 | Isolamento e E2E | `test/isolation.test.cjs` (tabelas do catálogo, todas as rotas de igreja, ids da outra igreja, referência cruzada, `ibg_platform`) e 40 fluxos Playwright em `frontend/e2e/` (ver 07-frontend-e2e) |
+| D27 | Isolamento e E2E | `test/isolation.test.cjs` (tabelas do catálogo, todas as rotas de igreja, ids da outra igreja, referência cruzada, `ibg_platform`) e 41 fluxos Playwright em `frontend/e2e/` (ver 07-frontend-e2e) |
 | D29 | Anular contribuição falhava no banco | A API não gravava `voided_at`/`voided_by` e a restrição `contributions_void_ck` recusava (erro 500). Corrigido; `test/contributions-void.test.cjs` |
 | D30 | Console da plataforma com a conexão errada | O módulo `platform` usava a conexão `ibg_api`, que não executa `v2_platform_*` (só funcionava conectando como `postgres`). Criado o `PlatformDb` (`SUPABASE_PLATFORM_DB_URL`, role `ibg_platform`) e a função `v2_platform_user_id_by_email` (migration `20261204120000`). `test/platform-db.test.cjs` |
 | D32 | MFA exigido de quem | Decisão: MFA para **os perfis que fazem escrita**, calculado pelas permissões em vigor na igreja (RN-2.3, D-07). API (`MfaGuard`, `/me`), login e guardas do front seguem a mesma regra; o fiscal (só consulta) entra sem MFA; `require_mfa_roles` saiu das configurações. Coberto por `test/mfa.test.cjs`, `mfa-rule.spec.ts` e `mfa.e2e.ts` |

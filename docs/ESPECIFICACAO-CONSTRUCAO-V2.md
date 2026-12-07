@@ -1323,7 +1323,7 @@ Erro (mês fechado):
 | Endpoints, telas e regras das features | **Implementados** no back-end (`backend/src/modules`) e no front-end (`frontend/src/app/modules`) até F21, F23 fase A e F24 fase 1; F20 (e-mail) e F22 pendentes. Cobertura por cenário em `docs/testes/` |
 | Todas as migrations (fundação + incrementais) aplicadas em banco vazio | **Executadas** em PGlite (Postgres em memória) com *stubs* de `auth` e `storage`, pela suíte de isolamento (§11) |
 | API real sobre o banco completo (RLS ativa, roles `ibg_api` e `ibg_platform`) | **Executada** pelas suítes de integração e isolamento (§11): 141 testes do back passando em 07/12/2026 |
-| E2E (Playwright) | **Executado**: 40 fluxos passando em 07/12/2026 (§11). Correções que a bateria revelou: anular contribuição falhava no banco (`contributions_void_ck`: faltava gravar `voided_at`/`voided_by`); o console da plataforma usava a conexão `ibg_api` e não conseguia executar `v2_platform_*` (criado o `PlatformDb`, §4.3) |
+| E2E (Playwright) | **Executado**: 41 fluxos passando em 07/12/2026 (§11). Correções que a bateria revelou: anular contribuição falhava no banco (`contributions_void_ck`: faltava gravar `voided_at`/`voided_by`); o console da plataforma usava a conexão `ibg_api` e não conseguia executar `v2_platform_*` (criado o `PlatformDb`, §4.3) |
 
 
 ## Apêndice C — Visão, princípios e decisões de arquitetura
