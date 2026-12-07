@@ -5,7 +5,7 @@ import { AuthenticatedUser } from "../../common/auth/authenticated-user";
 import { TenantTransactions } from "../../common/database/database.module";
 import { LETTERHEAD_SQL, LetterheadColumns, renderReport, reportHeader, reportLayout } from "../../common/pdf/report-layout";
 import { LogoService } from "../settings/logo.service";
-import { ScheduleMonth, ScheduledService } from "./schedule.service";
+import { RegularService, ScheduleMonth, ScheduledService } from "./schedule.service";
 
 interface Header extends LetterheadColumns {
   name: string;
@@ -19,6 +19,7 @@ export const MONTH_NAMES = [
   "JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO",
   "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO",
 ];
+const WEEKDAY_NAMES = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
 const WEEKDAYS = ["DOMINGO", "SEGUNDA-FEIRA", "TERÇA-FEIRA", "QUARTA-FEIRA", "QUINTA-FEIRA", "SEXTA-FEIRA", "SÁBADO"];
 /** Ordem dos blocos: segunda a sábado e, por último, domingo (como no calendário da igreja) */
 const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -73,9 +74,35 @@ export function calendarFileName(churchName: string, year: number, month: number
   return `${calendarTitle(churchName, year, month).replace("/", "-")}.pdf`;
 }
 
-export function scheduleDocument(header: Header, issuer: string, data: ScheduleMonth, generatedAt: Date): TDocumentDefinitions {
+/** Quadro com borda: avisos do mês, atividades e lembretes, cultos regulares */
+function box(stack: Content[], margin: [number, number, number, number] = [0, 0, 0, 0]): Content {
+  return {
+    table: { widths: ["*"], body: [[{ stack, margin: [4, 3, 4, 3] }]] },
+    layout: { hLineWidth: () => 0.8, vLineWidth: () => 0.8 },
+    margin,
+  };
+}
+
+/** Uma linha por dia da semana (segunda a domingo): "Domingo: Culto da manhã às 09:00; Culto da noite às 18:00." */
+function regularServiceLines(services: Pick<RegularService, "name" | "weekday" | "startsAt">[]): Content[] {
+  return WEEKDAY_ORDER.flatMap((weekday) => {
+    const day = services.filter((service) => service.weekday === weekday)
+      .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+    if (!day.length) return [];
+    return [{
+      text: [{ text: `${WEEKDAY_NAMES[weekday]}: `, bold: true }, { text: `${day.map((service) => `${service.name} às ${service.startsAt}`).join("; ")}.` }],
+      margin: [0, 1, 0, 1],
+    } as Content];
+  });
+}
+
+export function scheduleDocument(
+  header: Header, issuer: string, data: ScheduleMonth, generatedAt: Date,
+  regularServices: Pick<RegularService, "name" | "weekday" | "startsAt">[] = [],
+): TDocumentDefinitions {
   const content: Content[] = reportHeader(header, calendarTitle(header.name, data.year, data.month), null, issuer, generatedAt);
-  if (data.notes) content.push({ text: data.notes, margin: [0, 0, 0, 10] });
+  // avisos do mês em destaque, num quadro com borda
+  if (data.notes) content.push(box([{ text: data.notes }], [0, 0, 0, 10]));
 
   // uma tabela por dia da semana (como o calendário em papel): uma linha por data e, para cada culto do dia,
   // um grupo de colunas com o nome do culto no cabeçalho — DIRIGENTE e, se o culto tem mensagem, MENSAGEM
@@ -125,20 +152,15 @@ export function scheduleDocument(header: Header, issuer: string, data: ScheduleM
     ] as Content[]),
   ];
   if (items.length) {
-    content.push({ text: "ATIVIDADES / LEMBRETES", style: "section" }, {
-      table: {
-        widths: ["*"],
-        body: [[{
-          stack: items.map((parts, index) => ({
-            text: [...parts, { text: index === items.length - 1 ? "." : ";" }],
-            margin: [0, 1, 0, 1],
-          }) as Content),
-          margin: [4, 3, 4, 3],
-        }]],
-      },
-      layout: { hLineWidth: () => 0.8, vLineWidth: () => 0.8 },
-    });
+    content.push({ text: "ATIVIDADES / LEMBRETES", style: "section" }, box(items.map((parts, index) => ({
+      text: [...parts, { text: index === items.length - 1 ? "." : ";" }],
+      margin: [0, 1, 0, 1],
+    }) as Content)));
   }
+
+  // por último, os cultos regulares ativos da igreja com os horários
+  const lines = regularServiceLines(regularServices);
+  if (lines.length) content.push({ text: "CULTOS REGULARES", style: "section" }, box(lines));
   return reportLayout(content);
 }
 
@@ -147,17 +169,22 @@ export class ScheduleReportService {
   constructor(private readonly transactions: TenantTransactions, private readonly logos: LogoService) {}
 
   async generate(tenantId: string, user: AuthenticatedUser, data: ScheduleMonth): Promise<{ pdf: Buffer; fileName: string }> {
-    const header = await this.transactions.withTenantTx({ tenantId, userId: user.userId }, async (trx) => {
+    const { header, regularServices } = await this.transactions.withTenantTx({ tenantId, userId: user.userId }, async (trx) => {
+      const services = await sql<Pick<RegularService, "name" | "weekday" | "startsAt">>`
+        select name, weekday, to_char(starts_at, 'HH24:MI') as "startsAt"
+          from regular_services where tenant_id = ${tenantId}::uuid and active
+         order by weekday, starts_at, sort_order
+      `.execute(trx);
       const rows = await sql<Header>`
         select t.name, t.document, t.timezone, ${LETTERHEAD_SQL}, up.display_name
           from tenants t left join user_profiles up on up.user_id = ${user.userId}::uuid
          where t.id = ${tenantId}::uuid
       `.execute(trx);
       if (!rows.rows[0]) throw new InternalServerErrorException({ code: "INTERNAL" });
-      return rows.rows[0];
+      return { header: rows.rows[0], regularServices: services.rows.map((row) => ({ ...row, weekday: Number(row.weekday) })) };
     });
     const logo = await this.logos.getForReport(tenantId, user.userId);
-    const pdf = await renderReport(scheduleDocument({ ...header, logo }, header.display_name || user.email || user.userId, data, new Date()));
+    const pdf = await renderReport(scheduleDocument({ ...header, logo }, header.display_name || user.email || user.userId, data, new Date(), regularServices));
     return { pdf, fileName: calendarFileName(header.name, data.year, data.month) };
   }
 }

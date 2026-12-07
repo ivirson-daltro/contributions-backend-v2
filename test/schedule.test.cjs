@@ -227,11 +227,29 @@ test("calendário em PDF: cabeçalho, uma tabela por dia, cultos como grupos de 
   assert.ok(text.includes("QUARTA NOITE"), "nome do culto no cabeçalho do grupo");
   assert.equal(text.split("QUARTA-FEIRA").length - 1, 1, "um título por dia");
   assert.ok(text.indexOf("QUARTA NOITE") < text.indexOf("DOMINGO"), "cultos dentro do dia");
-  assert.ok(!text.includes("CULTO"), "sem a coluna CULTO");
+  assert.ok(!text.slice(0, text.indexOf("CULTOS REGULARES")).includes("CULTO"), "sem a coluna CULTO");
   assert.ok(!text.includes("Período"), "sem a linha do período");
   // atividades primeiro, depois os lembretes; o último termina com ponto
   assert.ok(text.indexOf("Culto da Virada") < text.indexOf("Reunião de planejamento"), "lembretes depois das atividades");
   assert.ok(text.includes("Trazer alimentos para a cesta básica."), "último item com ponto");
+  // por último, os cultos regulares ativos com os horários (o removido dos parâmetros não entra)
+  assert.ok(text.indexOf("Trazer alimentos") < text.indexOf("CULTOS REGULARES"), "cultos regulares depois das atividades e lembretes");
+  assert.ok(text.indexOf("Quarta-feira:") < text.indexOf("Domingo:"), "um dia por linha, segunda a domingo");
+  assert.ok(text.includes("Quarta noite às 19:30."), "culto e horário");
+  assert.ok(text.includes("Domingo manhã às 09:00; Domingo noite às 18:00."), "cultos do dia em ordem de horário");
+  assert.ok(!text.includes("Quarta manhã às"), "culto removido fica fora da relação");
+});
+
+test("avisos do mês em quadro com borda; sem cultos regulares, sem a relação", () => {
+  const { scheduleDocument } = require("../dist/modules/schedule/schedule-report.service");
+  const header = { name: "Igreja", document: null, timezone: "America/Sao_Paulo", display_name: null };
+  const month = { year: 2026, month: 12, version: 1, notes: "Encontro das organizações", updatedAt: null, services: [], events: [], reminders: [], ministries: [], suggestions: [] };
+  const doc = scheduleDocument(header, "Ana", month, new Date(), [{ name: "Culto da noite", weekday: 0, startsAt: "18:00" }]);
+  const notes = doc.content.find((item) => item.table && JSON.stringify(item).includes("Encontro das organizações"));
+  assert.ok(notes, "avisos dentro de uma tabela (quadro)");
+  assert.equal(notes.layout.hLineWidth(), 0.8);
+  assert.ok(JSON.stringify(doc.content).includes("CULTOS REGULARES"));
+  assert.ok(!JSON.stringify(scheduleDocument(header, "Ana", month, new Date()).content).includes("CULTOS REGULARES"));
 });
 
 test("culto sem mensagem: a escala tem só destaque e dirigente", async () => {
