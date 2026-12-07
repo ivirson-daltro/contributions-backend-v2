@@ -71,7 +71,7 @@ async function setup() {
       closed_at timestamptz, reopened_at timestamptz, reopen_reason text);
     create table cash_on_hand_entries (tenant_id uuid, week_start date, amount numeric(14,2), notes text);
     create table ministries (id uuid primary key default gen_random_uuid(), tenant_id uuid, description text, active boolean default true);
-    create table regular_services (id uuid primary key default gen_random_uuid(), tenant_id uuid, name text, weekday smallint, starts_at time, active boolean default true, has_message boolean default true, sort_order int default 0);
+    create table regular_services (id uuid primary key default gen_random_uuid(), tenant_id uuid, name text, weekday smallint, starts_at time, active boolean default true, has_message boolean default true, in_schedule boolean default true, sort_order int default 0);
     create table schedule_entries (
       id uuid primary key default gen_random_uuid(), tenant_id uuid, year int, month int, kind text, entry_date date, starts_at time, title text, tag text,
       ministry_id uuid, leader text, speaker text, notes text, sort_order int default 0);
@@ -102,7 +102,7 @@ async function setup() {
     insert into cash_transfers (tenant_id, direction, amount, occurred_on) values ('${TENANT}', 'DEPOSIT', 200, '2026-11-03');
     insert into ministries (id, tenant_id, description) values ('00000000-0000-4000-8000-0000000000f1', '${TENANT}', 'Ministério de oração'),
                                                            ('00000000-0000-4000-8000-0000000000f2', '${OTHER}', 'Outro');
-    insert into regular_services (tenant_id, name, weekday, starts_at, has_message) values ('${TENANT}', 'Culto da noite', 0, '19:00', false), ('${OTHER}', 'Outro', 3, '20:00', true);
+    insert into regular_services (tenant_id, name, weekday, starts_at, has_message, in_schedule) values ('${TENANT}', 'Culto da noite', 0, '19:00', false, true), ('${OTHER}', 'Outro', 3, '20:00', true, false);
     insert into schedule_entries (tenant_id, year, month, kind, entry_date, starts_at, title, tag, ministry_id, leader, speaker) values
       ('${TENANT}', 2026, 11, 'SERVICE', '2026-11-01', '19:00', 'Culto da noite', 'CEIA', null, 'Ir. Fulano', 'Pr. Sicrano'),
       ('${TENANT}', 2026, 11, 'EVENT', '2026-11-07', null, 'Caminhada de oração', null, '00000000-0000-4000-8000-0000000000f1', null, null),
@@ -180,7 +180,7 @@ test("gera planilha com uma aba por entidade, isolada por igreja", async () => {
   assert.equal(schedule.getCell("G3").value, "Ministério de oração");
   const regular = workbook.getWorksheet("Cultos regulares");
   assert.equal(regular.rowCount, 2);
-  assert.deepEqual(regular.getRow(2).values.slice(1, 6), ["Culto da noite", "Domingo", "19:00", "Não", "Sim"]);
+  assert.deepEqual(regular.getRow(2).values.slice(1, 7), ["Culto da noite", "Domingo", "19:00", "Sim", "Não", "Sim"]);
   assert.equal(audits.length, 1);
   assert.equal(audits[0].action, "TENANT_EXPORT_REQUESTED");
   assert.equal(audits[0].after.includeMembers, true);

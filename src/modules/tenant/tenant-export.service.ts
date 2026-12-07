@@ -438,11 +438,12 @@ export class TenantExportService {
         { header: "Culto", key: "name", width: 28 },
         { header: "Dia da semana", key: "weekday", labels: WEEKDAY_LABELS, width: 16 },
         { header: "Horário", key: "starts_at", width: 9 },
+        { header: "Entra na escala", key: "in_schedule", kind: "bool", width: 15 },
         { header: "Tem mensagem", key: "has_message", kind: "bool", width: 14 },
         { header: "Ativo", key: "active", kind: "bool", width: 9 },
       ],
       rows: await rows(sql`
-        select name, weekday::text, to_char(starts_at, 'HH24:MI') as starts_at, has_message, active
+        select name, weekday::text, to_char(starts_at, 'HH24:MI') as starts_at, in_schedule, has_message, active
           from regular_services
          where tenant_id = ${tenantId}::uuid
          order by sort_order, weekday, starts_at

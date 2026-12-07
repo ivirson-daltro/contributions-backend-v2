@@ -55,7 +55,7 @@ Mudança de comportamento nas telas que acompanha o D1: menu, guarda de rota e e
 
 | # | Tema | Situação |
 |---|---|---|
-| D4 | Migrations não aplicadas | `20261203190000`, `…200000`, `…210000`, `20261204120000`, `20261204130000`, `20261204140000`, `20261204150000`, `20261207100000`, `20261207120000`, `20261207130000`, `20261207140000`, `20261207150000`, `20261207160000` e `20261207170000` rodam em PGlite com todas as migrations; falta aplicar num banco de desenvolvimento descartável antes do deploy |
+| D4 | Migrations não aplicadas | `20261203190000`, `…200000`, `…210000`, `20261204120000`, `20261204130000`, `20261204140000`, `20261204150000`, `20261207100000`, `20261207120000`, `20261207130000`, `20261207140000`, `20261207150000`, `20261207160000`, `20261207170000` e `20261207180000` rodam em PGlite com todas as migrations; falta aplicar num banco de desenvolvimento descartável antes do deploy |
 | D6 | Idempotência por igreja | Sem mudança (ver tabela de riscos) |
 | D22 | Anexos em contribuições (RN-8.1) | A API ainda recusa (`attachmentIds` com máximo 0); pendência §14 item 17 |
 

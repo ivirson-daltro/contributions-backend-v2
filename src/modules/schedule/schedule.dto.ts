@@ -19,6 +19,8 @@ export const regularServicesSchema = z.object({
     active: z.boolean().default(true),
     /** Sem mensagem, a escala do culto tem só destaque e dirigente */
     hasMessage: z.boolean().default(true),
+    /** Fora da escala, o culto não gera datas na escala nem tabela no PDF; continua na relação de cultos regulares */
+    inSchedule: z.boolean().default(true),
   }).strict()).max(30),
 }).strict();
 export class RegularServicesDto extends createZodDto(regularServicesSchema) {}

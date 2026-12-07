@@ -7,7 +7,7 @@ import { RegularServicesDto, ScheduleMonthDto } from "./schedule.dto";
 interface Context { tenantId: string; userId: string }
 
 export interface RegularService {
-  id: string; name: string; weekday: number; startsAt: string; active: boolean; hasMessage: boolean; sortOrder: number;
+  id: string; name: string; weekday: number; startsAt: string; active: boolean; hasMessage: boolean; inSchedule: boolean; sortOrder: number;
 }
 
 /** Culto regular numa data do mês, com o que já foi escalado */
@@ -96,14 +96,15 @@ export class ScheduleService {
         if (service.id) {
           await sql`
             update regular_services set name = ${service.name}, weekday = ${service.weekday}, starts_at = ${service.startsAt}::time,
-                   active = ${service.active}, has_message = ${service.hasMessage}, sort_order = ${index}
+                   active = ${service.active}, has_message = ${service.hasMessage},
+                   in_schedule = ${service.inSchedule}, sort_order = ${index}
              where tenant_id = ${tenantId}::uuid and id = ${service.id}::uuid
           `.execute(trx);
         } else {
           await sql`
-            insert into regular_services (tenant_id, name, weekday, starts_at, active, has_message, sort_order)
+            insert into regular_services (tenant_id, name, weekday, starts_at, active, has_message, in_schedule, sort_order)
             values (${tenantId}::uuid, ${service.name}, ${service.weekday}, ${service.startsAt}::time, ${service.active},
-                    ${service.hasMessage}, ${index})
+                    ${service.hasMessage}, ${service.inSchedule}, ${index})
           `.execute(trx);
         }
       }
@@ -149,6 +150,11 @@ export class ScheduleService {
         const service = services.get(item.regularServiceId);
         if (!service || service.weekday !== dates.get(item.date)) {
           throw new UnprocessableEntityException({ code: "INVALID_REFERENCE", detail: "Culto regular inválido para a data." });
+        }
+        if (!service.inSchedule) {
+          throw new UnprocessableEntityException({
+            code: "SERVICE_NOT_IN_SCHEDULE", detail: `O culto "${service.name}" não entra na escala.`,
+          });
         }
         if (item.speaker && !service.hasMessage) {
           throw new UnprocessableEntityException({
@@ -227,12 +233,12 @@ export class ScheduleService {
     `.execute(trx)).rows;
     const regular = await this.findRegularServices(trx, tenantId);
 
-    // cada data do mês com os cultos regulares ativos daquele dia, mais o que já foi gravado
+    // cada data do mês com os cultos regulares ativos e que entram na escala, mais o que já foi gravado
     const saved = new Map(entries.filter((entry) => entry.kind === "SERVICE")
       .map((entry) => [`${entry.date}|${entry.regular_service_id ?? entry.id}`, entry]));
     const services: (ScheduledService & { order: number })[] = [];
     for (const day of monthDates(year, month)) {
-      for (const service of regular.filter((item) => item.active && item.weekday === day.weekday)) {
+      for (const service of regular.filter((item) => item.active && item.inSchedule && item.weekday === day.weekday)) {
         const entry = saved.get(`${day.date}|${service.id}`);
         saved.delete(`${day.date}|${service.id}`);
         services.push({
@@ -241,7 +247,7 @@ export class ScheduleService {
         });
       }
     }
-    // gravados de cultos que saíram da lista ou foram inativados: continuam, com o nome e o horário da época
+    // gravados de cultos que saíram da lista, foram inativados ou deixaram a escala: continuam, com o nome e o horário da época
     for (const entry of saved.values()) {
       services.push({
         date: entry.date, regularServiceId: entry.regular_service_id, name: entry.title, startsAt: entry.starts_at, hasMessage: true,
@@ -281,6 +287,7 @@ export class ScheduleService {
   private async findRegularServices(trx: Kysely<Database>, tenantId: string): Promise<RegularService[]> {
     const result = await sql<RegularService>`
       select id, name, weekday, to_char(starts_at, 'HH24:MI') as "startsAt", active, has_message as "hasMessage",
+             in_schedule as "inSchedule",
              sort_order as "sortOrder"
         from regular_services where tenant_id = ${tenantId}::uuid
        order by sort_order, weekday, starts_at, id

@@ -318,3 +318,32 @@ test("banco: lembrete sem data; atividade com data; ministério opcional", async
   await insert("REMINDER", null);
   await h.asOwner((db) => db.query(`delete from schedule_entries where tenant_id = $1 and title = 'Teste'`, [tenant.id]));
 });
+
+test("culto fora da escala: não gera datas nem tabela no PDF, mas entra na relação de cultos regulares", async () => {
+  const list = (await call("GET", "/settings/regular-services", admin)).data;
+  assert.ok(list.every((item) => item.inSchedule === true), "padrão: entra na escala");
+  const body = (extra) => ({ services: [...list.map(({ id, name, weekday, startsAt, active, hasMessage }) => ({ id, name, weekday, startsAt, active, hasMessage })), ...extra] });
+  const updated = await call("PUT", "/settings/regular-services", admin, body([
+    { name: "Encontro das organizações", weekday: 5, startsAt: "19:00", hasMessage: false, inSchedule: false },
+  ]));
+  assert.equal(updated.status, 200, JSON.stringify(updated.data));
+  const meeting = updated.data.find((item) => item.name === "Encontro das organizações");
+  assert.equal(meeting.inSchedule, false);
+
+  const path = "/schedule/2027/2";
+  const month = (await call("GET", path, admin)).data;
+  assert.ok(!month.services.some((item) => item.regularServiceId === meeting.id), "sem datas na escala");
+  assert.ok(month.services.length > 0, "os demais cultos continuam");
+  const save = await call("PUT", path, admin, {
+    version: 0, services: [{ date: "2027-02-05", regularServiceId: meeting.id, leader: "Ir. Ana" }], events: [],
+  });
+  assert.equal(save.status, 422);
+  assert.equal(save.data.code, "SERVICE_NOT_IN_SCHEDULE");
+
+  const report = await h.request("GET", `${path}/report`, { as: admin, tenant, raw: true });
+  const text = pdfText(Buffer.from(await report.response.arrayBuffer()));
+  assert.ok(!text.includes("SEXTA-FEIRA") && !text.includes("ENCONTRO DAS ORGANIZA"), "sem tabela da sexta");
+  assert.ok(text.includes("Encontro das organizações às 19:00."), "na relação de cultos regulares");
+
+  assert.equal((await call("PUT", "/settings/regular-services", admin, body([]))).status, 200);
+});
