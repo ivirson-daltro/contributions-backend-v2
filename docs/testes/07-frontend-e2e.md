@@ -31,6 +31,7 @@ Os testes de tela (Vitest, `frontend/src/**/*.spec.ts`) conferem o que a API nã
 | CT-FE-022 | P1 | RN-2.9 | Tela de configuração do MFA | Passo a passo do Google Authenticator aberto; QR e link da App Store e do Google Play (abrem em nova aba, `noopener`); os QR leem exatamente os links das lojas; QR de configuração e chave em seguida | ✅ `two-factor.component.spec.ts`, `mfa.e2e.ts` |
 | CT-FE-023 | P2 | RN-2.9 | Campo do código do autenticador em todas as telas (verificação do login, redefinir senha, Minha conta › Segurança) | Mesmo visual do login (centralizado, dígitos espaçados, `123 456`), teclado numérico, só até 6 dígitos (diretiva `appOtpCode`) | ✅ `otp-code-input.directive.spec.ts` |
 | CT-FE-024 | P2 | COD | Saldo negativo (painel: saldo do mês, saldo acumulado e cartão configurável; fechamento: saldo do mês no cartão e no resumo, saldo acumulado no resumo) | Valor em vermelho (`--color-danger-foreground`), nos temas claro e escuro; positivo na cor normal. O saldo em mãos negativo segue em âmbar (alerta) | ◐ `tenant-dashboard.component.spec.ts` |
+| CT-FE-025 | P1 | §10 (layout) | Celular (até 680 px) | Barra superior com menu, igreja e notificações; menu lateral fechado fora da tela e fora do foco; abre como diálogo “Menu” com foco no botão fechar; Esc, clique fora, botão fechar ou escolher item fecham (Esc devolve o foco ao botão de menu); sem barra inferior; no computador nada disso aparece | ✅ `mobile-nav.e2e.ts` |
 | CT-FE-018 | P0 | §2.4 | Valores em reais | Enviados como string decimal com ponto; exibidos em `pt-BR` | ◐ |
 
 ## 2. Fluxos ponta a ponta (E2E, Playwright)
@@ -62,6 +63,7 @@ Os testes de tela (Vitest, `frontend/src/**/*.spec.ts`) conferem o que a API nã
 | CT-E2E-021 | P1 | Fiscal sem autenticador entra e vai direto à igreja, sem passar por `/two-factor` | RN-2.3 (MFA só para quem altera dados) | ✅ `mfa.e2e.ts` |
 | CT-E2E-022 | P1 | Tesoureiro cadastra despesa com comprovante em PDF e abre a prévia simulando navegador sem os recursos novos de JavaScript (na página e no worker do pdf.js) | RN-11.7: a página do PDF aparece, sem a mensagem de erro | ✅ `finance.e2e.ts` |
 | CT-E2E-023 | P1 | Admin cadastra meio de recebimento em Configurações › Catálogos | RN-5.6c: aparece no formulário de contribuição (“Meio de recebimento”) e não no de despesa nem no cadastro de meios de pagamento | ✅ `admin.e2e.ts` |
+| CT-E2E-024 | P1 | Navegação no celular (390 px): admin abre o menu, vê todos os itens e a conta, vai a Despesas, reabre e fecha com Esc, clicando fora e pelo botão fechar | CT-FE-025 | ✅ `mobile-nav.e2e.ts` |
 
 ## 3. Homologação (Apêndice F da especificação, ajustado ao código atual)
 
