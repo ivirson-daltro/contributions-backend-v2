@@ -3,7 +3,7 @@ import { sql } from "kysely";
 import type { Content, TableCell, TDocumentDefinitions } from "pdfmake/interfaces";
 import { AuthenticatedUser } from "../../common/auth/authenticated-user";
 import { TenantTransactions } from "../../common/database/database.module";
-import { renderReport, reportHeader, reportLayout, reportSignatures, reportSummary } from "../../common/pdf/report-layout";
+import { LETTERHEAD_SQL, LetterheadColumns, renderReport, reportHeader, reportLayout, reportSignatures, reportSummary } from "../../common/pdf/report-layout";
 import { defaultSignaturesConfig } from "../../common/pdf/report-signatures-config";
 import { LogoService } from "../settings/logo.service";
 import { MonthlyExpenseReportQueryDto } from "./expenses.dto";
@@ -16,7 +16,7 @@ interface ExpenseReportRow {
   amount: string;
 }
 
-interface ReportData {
+interface ReportData extends LetterheadColumns {
   name: string;
   document: string | null;
   timezone: string;
@@ -182,7 +182,7 @@ export class ExpensesReportService {
             from income i cross join expenditure x
             left join current_period mb on true left join previous_period pb on true
         )
-        select t.name, t.document, t.timezone, up.display_name, v.opening_source,
+        select t.name, t.document, t.timezone, ${LETTERHEAD_SQL}, up.display_name, v.opening_source,
                (v.closed_at is not null) as closed, v.previous_invalid,
                v.opening::text as opening, v.income::text as income, v.expense::text as expense,
                case when v.closed_at is not null then v.closing_snapshot->>'balance'

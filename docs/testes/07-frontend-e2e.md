@@ -33,6 +33,7 @@ Os testes de tela (Vitest, `frontend/src/**/*.spec.ts`) conferem o que a API nã
 | CT-FE-024 | P2 | COD | Saldo negativo (painel: saldo do mês, saldo acumulado e cartão configurável; fechamento: saldo do mês no cartão e no resumo, saldo acumulado no resumo) | Valor em vermelho (`--color-danger-foreground`), nos temas claro e escuro; positivo na cor normal. O saldo em mãos negativo segue em âmbar (alerta) | ◐ `tenant-dashboard.component.spec.ts` |
 | CT-FE-025 | P1 | §10 (layout) | Celular (até 680 px) | Barra superior com menu, igreja e notificações; menu lateral fechado fora da tela e fora do foco; abre como diálogo “Menu” com foco no botão fechar; Esc, clique fora, botão fechar ou escolher item fecham (Esc devolve o foco ao botão de menu); sem barra inferior; no computador nada disso aparece | ✅ `mobile-nav.e2e.ts` |
 | CT-FE-026 | P2 | §10 (EBD) | Tela da EBD com várias classes de nome, professores e próxima aula de tamanhos diferentes | Cards na mesma linha começam na mesma altura e têm a mesma largura e altura (o espaço entre painéis empilhados não vale na grade) | ✅ `documents-ebd.e2e.ts` |
+| CT-FE-027 | P1 | RN-1.8 | Configurações › Igreja: bloco “Cabeçalho dos documentos” | CEP, Logradouro, Número, Complemento, Bairro, Cidade, UF, Pastor, Telefone e E-mail; CEP e telefone com máscara ao digitar e ao carregar; CEP completo consulta o endereço e preenche logradouro, bairro, cidade e UF (não encontrado: aviso); CEP incompleto, telefone incompleto ou e-mail inválido desabilitam “Salvar dados”; envio com CEP e telefone só em dígitos e vazios como `null` | ✅ `settings-page.component.spec` |
 | CT-FE-018 | P0 | §2.4 | Valores em reais | Enviados como string decimal com ponto; exibidos em `pt-BR` | ◐ |
 
 ## 2. Fluxos ponta a ponta (E2E, Playwright)
@@ -66,6 +67,7 @@ Os testes de tela (Vitest, `frontend/src/**/*.spec.ts`) conferem o que a API nã
 | CT-E2E-023 | P1 | Admin cadastra meio de recebimento em Configurações › Catálogos | RN-5.6c: aparece no formulário de contribuição (“Meio de recebimento”) e não no de despesa nem no cadastro de meios de pagamento | ✅ `admin.e2e.ts` |
 | CT-E2E-024 | P1 | Navegação no celular (390 px): admin abre o menu, vê todos os itens e a conta, vai a Despesas, reabre e fecha com Esc, clicando fora e pelo botão fechar | CT-FE-025 | ✅ `mobile-nav.e2e.ts` |
 | CT-E2E-025 | P2 | Tela da EBD (1280 px) com três classes de conteúdos diferentes | CT-FE-026: mesmo topo, altura e largura | ✅ `documents-ebd.e2e.ts` |
+| CT-E2E-026 | P1 | Admin preenche CNPJ, CEP (endereço preenchido pela consulta, simulada), pastor, telefone e e-mail em Configurações e salva | RN-1.8: máscaras de CNPJ, CEP e telefone; e-mail inválido bloqueia; depois de recarregar os valores continuam; o teste limpa ao final | ✅ `admin.e2e.ts` |
 
 ## 3. Homologação (Apêndice F da especificação, ajustado ao código atual)
 

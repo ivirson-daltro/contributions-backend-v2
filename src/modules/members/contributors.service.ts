@@ -4,7 +4,7 @@ import type { Content, TableCell, TDocumentDefinitions } from "pdfmake/interface
 import { AuthenticatedUser } from "../../common/auth/authenticated-user";
 import { Database, TenantTransactions } from "../../common/database/database.module";
 import { pageResponse, parsePagination } from "../../common/http/pagination";
-import { renderReport, reportHeader, reportLayout } from "../../common/pdf/report-layout";
+import { LETTERHEAD_SQL, LetterheadColumns, renderReport, reportHeader, reportLayout } from "../../common/pdf/report-layout";
 import { ContributorReportQueryDto, ContributorYearQueryDto } from "./contributors.dto";
 import { LogoService } from "../settings/logo.service";
 
@@ -23,7 +23,7 @@ export interface Contributor {
   months: boolean[];
 }
 
-interface Header {
+interface Header extends LetterheadColumns {
   name: string;
   document: string | null;
   timezone: string;
@@ -149,7 +149,7 @@ export class ContributorsService {
   async report(tenantId: string, user: AuthenticatedUser, query: ContributorReportQueryDto): Promise<Buffer> {
     const { header, rows } = await this.transactions.withTenantTx({ tenantId, userId: user.userId }, async (trx) => {
       const headers = await sql<Header>`
-        select t.name, t.document, t.timezone, up.display_name
+        select t.name, t.document, t.timezone, ${LETTERHEAD_SQL}, up.display_name
           from tenants t left join user_profiles up on up.user_id = ${user.userId}::uuid
          where t.id = ${tenantId}::uuid
       `.execute(trx);

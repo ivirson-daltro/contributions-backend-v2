@@ -35,7 +35,8 @@ async function setup() {
   const { PGlite } = require("@electric-sql/pglite");
   const db = new PGlite();
   await db.exec(`
-    create table tenants (id uuid primary key, slug text, name text, document text, timezone text);
+    create table tenants (id uuid primary key, slug text, name text, document text, timezone text,
+                          address_zip_code text, address_street text, address_number text, address_complement text, address_neighborhood text, address_city text, address_state text, pastor_name text, phone text, email text);
     create table user_profiles (user_id uuid primary key, display_name text);
     create table member_types (id uuid primary key default gen_random_uuid(), tenant_id uuid, description text, active boolean default true);
     create table contribution_types (id uuid primary key default gen_random_uuid(), tenant_id uuid, description text, category text, active boolean default true);
@@ -71,8 +72,9 @@ async function setup() {
     create table cash_on_hand_entries (tenant_id uuid, week_start date, amount numeric(14,2), notes text);
     create table cash_transfers (tenant_id uuid, direction text, amount numeric(14,2), occurred_on date, notes text, created_at timestamptz default now());
 
-    insert into tenants values ('${TENANT}', 'igreja-teste', 'Igreja Teste', '12.345.678/0001-90', 'America/Sao_Paulo'),
-                               ('${OTHER}', 'outra', 'Outra', null, 'America/Sao_Paulo');
+    insert into tenants values ('${TENANT}', 'igreja-teste', 'Igreja Teste', '12345678000190', 'America/Sao_Paulo',
+                                '40010000', 'Rua A', '1', null, 'Centro', 'Salvador', 'BA', 'Pr. Fulano', '7133334444', 'igreja@example.test'),
+                               ('${OTHER}', 'outra', 'Outra', null, 'America/Sao_Paulo', null, null, null, null, null, null, null, null, null, null);
     insert into user_profiles values ('${USER}', 'Ana Tesoureira');
     insert into member_types (id, tenant_id, description) values ('00000000-0000-4000-8000-0000000000e1', '${TENANT}', 'Membro');
     insert into contribution_types (id, tenant_id, description, category) values ('00000000-0000-4000-8000-0000000000e2', '${TENANT}', 'Dízimo', 'TITHE');
@@ -128,7 +130,12 @@ test("gera planilha com uma aba por entidade, isolada por igreja", async () => {
 
   const summary = workbook.getWorksheet("Resumo");
   assert.equal(summary.getCell("B2").value, "Igreja Teste");
-  assert.equal(summary.getCell("B5").value, "Ana Tesoureira");
+  // CNPJ com máscara e cabeçalho da igreja (RN-1.8) logo depois
+  assert.deepEqual([3, 4, 5, 6, 7].map((row) => [summary.getCell(`A${row}`).value, summary.getCell(`B${row}`).value]), [
+    ["CNPJ", "12.345.678/0001-90"], ["Endereço", "Rua A, 1, Centro, Salvador–BA, CEP: 40010-000"], ["Pastor", "Pr. Fulano"],
+    ["Telefone", "(71) 3333-4444"], ["E-mail", "igreja@example.test"],
+  ]);
+  assert.equal(summary.getCell("B9").value, "Ana Tesoureira");
 
   const members = workbook.getWorksheet("Membros");
   assert.equal(members.rowCount, 2, "membro de outra igreja não pode vazar");

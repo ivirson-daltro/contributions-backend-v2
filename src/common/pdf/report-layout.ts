@@ -1,13 +1,47 @@
 // pdfmake uses export = and this project does not enable esModuleInterop.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 import PdfPrinter = require("pdfmake");
+import { sql } from "kysely";
 import type { Content, TDocumentDefinitions } from "pdfmake/interfaces";
+import { AddressParts, formatAddressLine, formatCnpj, formatPhone } from "../format/brazil";
 
-interface ReportHeader {
+/** Endereço, pastor, telefone e e-mail da igreja (RN-1.8); o que estiver vazio não é impresso */
+export interface LetterheadColumns extends AddressParts {
+  pastor_name?: string | null;
+  phone?: string | null;
+  email?: string | null;
+}
+
+/** Colunas de `tenants t` com o cabeçalho, para os selects dos relatórios */
+export const LETTERHEAD_SQL = sql.raw(
+  "t.address_zip_code, t.address_street, t.address_number, t.address_complement, t.address_neighborhood, " +
+  "t.address_city, t.address_state, t.pastor_name, t.phone, t.email",
+);
+
+interface ReportHeader extends LetterheadColumns {
   name: string;
   document: string | null;
   timezone: string;
   logo?: string | null;
+}
+
+/** Linhas do cabeçalho abaixo do logo e do nome: endereço; PASTOR … TEL … EMAIL … */
+export function letterheadLines(header: LetterheadColumns): Content[] {
+  const lines: Content[] = [];
+  const address = formatAddressLine(header);
+  if (address) lines.push({ text: address, alignment: "center", fontSize: 9 });
+  const contact: Content[] = [];
+  const add = (label: string, value: Content) => {
+    if (contact.length) contact.push({ text: "  " });
+    contact.push({ text: `${label}: `, bold: true }, value);
+  };
+  if (header.pastor_name) add("PASTOR", { text: header.pastor_name });
+  if (header.phone) add("TEL", { text: formatPhone(header.phone) });
+  if (header.email) add("EMAIL", { text: header.email, link: `mailto:${header.email}`, color: "#1a56c4", decoration: "underline" });
+  if (contact.length) lines.push({ text: contact, alignment: "center", fontSize: 9 });
+  // um respiro entre as linhas do cabeçalho
+  lines.forEach((line, index) => Object.assign(line as object, { margin: [0, index === 0 ? 4 : 2, 0, 0] }));
+  return lines;
 }
 
 export function reportHeader(
@@ -23,7 +57,8 @@ export function reportHeader(
   return [
     ...logo,
     { text: header.name, style: "church" },
-    ...(header.document ? [{ text: `Documento: ${header.document}`, alignment: "center" as const }] : []),
+    ...(header.document ? [{ text: `CNPJ: ${formatCnpj(header.document)}`, alignment: "center" as const, margin: [0, 3, 0, 0] as [number, number, number, number] }] : []),
+    ...letterheadLines(header),
     { text: title, style: "title" },
     {
       columns: [
@@ -119,7 +154,7 @@ export function reportLayout(content: Content[]): TDocumentDefinitions {
     defaultStyle: { font: "Helvetica", fontSize: 9 },
     styles: {
       church: { fontSize: 14, bold: true, alignment: "center" },
-      title: { fontSize: 13, bold: true, alignment: "center", margin: [0, 6, 0, 12] },
+      title: { fontSize: 13, bold: true, alignment: "center", margin: [0, 12, 0, 12] },
       section: { fontSize: 11, bold: true, margin: [0, 10, 0, 5] },
     },
     content,

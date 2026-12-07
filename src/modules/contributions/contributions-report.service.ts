@@ -3,12 +3,12 @@ import { sql } from "kysely";
 import type { Content, TableCell, TDocumentDefinitions } from "pdfmake/interfaces";
 import { AuthenticatedUser } from "../../common/auth/authenticated-user";
 import { TenantTransactions } from "../../common/database/database.module";
-import { renderReport, reportHeader, reportLayout, reportSignatures, reportSummary } from "../../common/pdf/report-layout";
+import { LETTERHEAD_SQL, LetterheadColumns, renderReport, reportHeader, reportLayout, reportSignatures, reportSummary } from "../../common/pdf/report-layout";
 import { contributionsReportSignaturesConfig } from "../../common/pdf/report-signatures-config";
 import { ContributionReportQueryDto } from "./contributions.dto";
 import { LogoService } from "../settings/logo.service";
 
-interface ReportHeader {
+interface ReportHeader extends LetterheadColumns {
   name: string;
   document: string | null;
   timezone: string;
@@ -167,7 +167,7 @@ export class ContributionsReportService {
       { tenantId, userId: user.userId },
       async (trx) => {
         const headers = await sql<ReportHeader>`
-          select t.name, t.document, t.timezone, up.display_name
+          select t.name, t.document, t.timezone, ${LETTERHEAD_SQL}, up.display_name
             from tenants t
             left join user_profiles up on up.user_id = ${user.userId}::uuid
            where t.id = ${tenantId}::uuid

@@ -220,6 +220,8 @@ Logs JSON com `requestId`, `tenantId`, `userId`, rota, status, latência (nunca 
 | `20261204140000_ebd_note_pedagogical` | Tipo de anotação `PEDAGOGICAL` (“Pedagógico”) em `ebd_student_notes` |
 | `20261204150000_ebd_members_teachers` | `ebd_students.kind` (`MEMBER`/`VISITOR`/`CHILD`), registro de aluno para todo membro (carga inicial e gatilho em `members`); `ebd_class_teachers.member_id` e `ebd_lessons.taught_by_member_id` no lugar do acesso. Professor sem cadastro de membro vinculado ao acesso é descartado na migração |
 | `20261207100000_payment_method_flow` | `payment_methods.flow` (`INCOME`/`EXPENSE`), índice único por `flow`, separação dos meios existentes (cópia de pagamento para os usados nos dois lados), triggers recusam meio do lado errado, seed com os dois cadastros (RN-5.6c) |
+| `20261207120000_tenant_letterhead` | Primeira versão do cabeçalho: `tenants.address` (texto livre), `pastor_name`, `phone`, `email` e `GRANT UPDATE` dessas colunas para `ibg_api` (RN-1.8) |
+| `20261207130000_tenant_letterhead_parts` | Endereço em partes (`address_zip_code` só dígitos, `address_street`, `address_number`, `address_complement`, `address_neighborhood`, `address_city`, `address_state` com UF válida); o texto livre já preenchido vai para o logradouro e `address` é removida; `phone` passa a só dígitos (10 ou 11; o que não couber vira `null`); `GRANT UPDATE` das novas colunas (RN-1.8) |
 
 **Carga (`etl/`)**:
 
@@ -491,13 +493,19 @@ Formato de cada feature: **Objetivo · Regras · Back-end (endpoints, dados, tra
 - **RN-1.4** `timezone` deve ser um identificador IANA válido.
 - **RN-1.5** Exportação gera **na hora** uma planilha XLSX com uma aba por entidade de negócio da igreja (dados e configurações, membros opcionais com `includeMembers`), baixada na própria chamada; sem job, sem link por e-mail. Só a igreja da requisição entra na planilha. Auditada (`TENANT_EXPORT_REQUESTED`). Continua disponível com a igreja `SUSPENDED` ou `CANCELLED` (§4.2).
 - **RN-1.6** Cancelamento **pela igreja** foi retirado do escopo do TENANT_ADMIN: o `status` da igreja só muda pelo ADMIN global (F21), que pode cancelá-la a pedido (motivo obrigatório, irreversível, dados retidos 90 dias — D-05 — e depois anonimizados por job). O TENANT_ADMIN **solicita** o cancelamento por `POST /tenant/cancel-request` (motivo de 5 a 500 caracteres), que **apenas registra o pedido no cadastro da igreja** (`tenants.cancel_requested_at`, `cancel_request_reason`, `cancel_requested_by`) e não envia mensagem a ninguém. Só existe um pedido por vez (`409 CANCEL_ALREADY_REQUESTED`); o TENANT_ADMIN pode retirá-lo enquanto a plataforma não o processar (`DELETE /tenant/cancel-request`; sem pedido → `409 CANCEL_NOT_REQUESTED`). O pedido aparece na grade e no detalhe de igrejas do console (F21). **A rotina de cancelamento** (mudar o status a partir do pedido e tratar os dados) **será implementada depois**; por ora o pedido é só exibido à plataforma.
-- **RN-1.7** O TENANT_ADMIN edita **apenas** `name`, `document` e `timezone` da igreja e as configurações em `tenant_settings`; `slug`, `status` e `trial_ends_at` são da plataforma [DB: `GRANT UPDATE (name, document, timezone)`].
+- **RN-1.7** O TENANT_ADMIN edita **apenas** `name`, `document`, `timezone` e o cabeçalho dos documentos (RN-1.8) da igreja e as configurações em `tenant_settings`; `slug`, `status` e `trial_ends_at` são da plataforma [DB: `GRANT UPDATE (name, document, timezone)` e `GRANT UPDATE` das colunas do cabeçalho].
+- **RN-1.8** **Cabeçalho dos documentos.** Dados opcionais da igreja em `tenants`, editados em Configurações › Igreja › Dados da igreja (`PUT /tenant`; campo omitido fica como está, texto vazio limpa):
+  - **Endereço em partes**, como no cadastro de membros: `zipCode` (CEP, 8 dígitos), `street` (até 200), `number` (até 30), `complement` (até 120), `neighborhood` (até 120), `city` (até 120) e `state` (sigla de UF válida), em `address_zip_code` … `address_state`. Na tela, o CEP completo consulta o ViaCEP e preenche logradouro, bairro, cidade e UF (CEP não encontrado ou falha na consulta: aviso, e os campos seguem editáveis).
+  - **Pastor** (`pastorName`, até 120), **telefone** (`phone`, DDD + 8 ou 9 dígitos) e **e-mail** (`email`, válido, até 254).
+  - **CEP, telefone e CNPJ são gravados só com números** (a API retira a máscara; formato inválido → `400`) e **exibidos com máscara**: CEP `00000-000`, telefone `(00) 0000-0000` ou `(00) 0 0000-0000`, CNPJ `00.000.000/0000-00`.
+  - **Nos três relatórios em PDF** (contribuições, despesas do mês e contribuintes), centralizados abaixo do logo: nome da igreja; com um respiro, `CNPJ: 00.000.000/0000-00` (antes era “Documento:”); uma linha de endereço “Logradouro, número (S/N quando vazio), complemento, bairro, Cidade–UF, CEP: 00000-000”; e outra com **PASTOR:** nome **TEL:** telefone **EMAIL:** e-mail (link `mailto:`). O que estiver vazio não é impresso. O título do documento (ex.: “Relatório mensal de despesas”) vem logo abaixo, com 12 pt de margem acima e abaixo.
+  - A aba “Resumo” da exportação (RN-1.5) traz CNPJ, Endereço (mesma linha do PDF), Pastor, Telefone e E-mail com máscara. No console da plataforma (F21) o campo também se chama CNPJ, com máscara.
 
 **Back-end**
 | Método | Rota | Permissão | Descrição |
 |---|---|---|---|
 | GET | `/public/tenants/by-slug/:slug` *(público)* | — | `{ id, name, slug }` apenas (o front resolve a igreja pelo subdomínio) |
-| GET / PUT | `/tenant` | `tenant-settings:write` (PUT) | `{ name, document, timezone }` |
+| GET / PUT | `/tenant` | `tenant-settings:write` (PUT) | `{ name, document, timezone, zipCode, street, number, complement, neighborhood, city, state, pastorName, phone, email }` (RN-1.8) |
 | GET / PUT | `/tenant/settings` | `tenant-settings:write` | `{ weekStartsOn, allowFutureDates, payableWindowDays (0–60), payableAlertDays, attachmentMaxMb (≤25), attachmentMaxFiles (≤20), cascadeReopen, requirePaymentReceipt }` |
 | GET / PUT | `/tenant/logo?theme=LIGHT|DARK` | leitura: qualquer associação; PUT: `tenant-settings:write` | Logo por tema (PNG/JPEG/WebP até 2 MB); sem a escura, usa a clara |
 | GET | `/tenant/export?includeMembers` | `data:export` | Planilha XLSX gerada na hora (RN-1.5) |
@@ -726,7 +734,7 @@ Transação do `POST`: validar → pré-checar mês fechado (mensagem amigável)
 
 **Regras**
 - **RN-9.1** Intervalo livre (`from`, `to`, inclusivos, em data de negócio), máx. 366 dias; `from ≤ to`.
-- **RN-9.2** Conteúdo: cabeçalho (nome e documento da igreja, período, emissor, gerado em no fuso do tenant); tabela (data, membro, tipo, meio, valor); **total geral**; totais **por `kind`** do meio (`PIX, CASH, CARD, TRANSFER, CHECK, OTHER`) mais a linha “Pix × demais” (D-06); totais **por `category`** do tipo (dízimos, ofertas, oferta de construção, missões, rendimentos, outros) lidos de `category_snapshot`/`kind_snapshot`; só lançamentos `ACTIVE`.
+- **RN-9.2** Conteúdo: cabeçalho (logo, nome e CNPJ da igreja, endereço e contatos — RN-1.8 —, período, emissor, gerado em no fuso do tenant); tabela (data, membro, tipo, meio, valor); **total geral**; totais **por `kind`** do meio (`PIX, CASH, CARD, TRANSFER, CHECK, OTHER`) mais a linha “Pix × demais” (D-06); totais **por `category`** do tipo (dízimos, ofertas, oferta de construção, missões, rendimentos, outros) lidos de `category_snapshot`/`kind_snapshot`; só lançamentos `ACTIVE`.
 - **RN-9.3** Sem dados: PDF com “Sem contribuições no período”.
 - **RN-9.4** O PDF é gerado e retornado diretamente na chamada, sem job.
 
@@ -1271,7 +1279,7 @@ Auditoria: `EBD_PERIOD_CREATED/UPDATED/CLOSED/REOPENED`, `EBD_CLASS_CREATED/UPDA
 | 15 | F23 fase B: aprovação do envio das atas à IA (Anthropic) e amostra real de atas | Produto/Jurídico | F23 fase B |
 | 16 | Rotina de cancelamento de igreja a partir do pedido (mudar status, retenção e anonimização) | Produto | F21 (RN-21.8) |
 | 17 | Anexos em contribuições (RN-8.1): a API ainda recusa (`attachmentIds` com máximo 0) | Produto | F08 |
-| 18 | Aplicar em banco de desenvolvimento descartável as migrations `20261203190000`, `…200000`, `…210000`, `20261204120000`, `20261204130000`, `20261204140000`, `20261204150000` e `20261207100000` antes do deploy (testadas em PGlite com todas as migrations) | Dev | Deploy |
+| 18 | Aplicar em banco de desenvolvimento descartável as migrations `20261203190000`, `…200000`, `…210000`, `20261204120000`, `20261204130000`, `20261204140000`, `20261204150000`, `20261207100000`, `20261207120000` e `20261207130000` antes do deploy (testadas em PGlite com todas as migrations) | Dev | Deploy |
 
 ---
 
@@ -1322,8 +1330,8 @@ Erro (mês fechado):
 | Roles `ibg_api` e `ibg_platform` (senhas, pooler), `enable_signup = false` e criação de usuário pela API admin do Auth em Supabase hospedado | **Não testados** (ensaiar em staging) |
 | Endpoints, telas e regras das features | **Implementados** no back-end (`backend/src/modules`) e no front-end (`frontend/src/app/modules`) até F21, F23 fase A e F24 fase 1; F20 (e-mail) e F22 pendentes. Cobertura por cenário em `docs/testes/` |
 | Todas as migrations (fundação + incrementais) aplicadas em banco vazio | **Executadas** em PGlite (Postgres em memória) com *stubs* de `auth` e `storage`, pela suíte de isolamento (§11) |
-| API real sobre o banco completo (RLS ativa, roles `ibg_api` e `ibg_platform`) | **Executada** pelas suítes de integração e isolamento (§11): 141 testes do back passando em 07/12/2026 |
-| E2E (Playwright) | **Executado**: 41 fluxos passando em 07/12/2026 (§11). Correções que a bateria revelou: anular contribuição falhava no banco (`contributions_void_ck`: faltava gravar `voided_at`/`voided_by`); o console da plataforma usava a conexão `ibg_api` e não conseguia executar `v2_platform_*` (criado o `PlatformDb`, §4.3) |
+| API real sobre o banco completo (RLS ativa, roles `ibg_api` e `ibg_platform`) | **Executada** pelas suítes de integração e isolamento (§11): 146 testes do back passando em 07/12/2026 |
+| E2E (Playwright) | **Executado**: 42 fluxos passando em 07/12/2026 (§11). Correções que a bateria revelou: anular contribuição falhava no banco (`contributions_void_ck`: faltava gravar `voided_at`/`voided_by`); o console da plataforma usava a conexão `ibg_api` e não conseguia executar `v2_platform_*` (criado o `PlatformDb`, §4.3) |
 
 
 ## Apêndice C — Visão, princípios e decisões de arquitetura

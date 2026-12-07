@@ -338,7 +338,7 @@ test("PDF usa dados ativos do tenant e datas inclusivas; mantém agrupamento e t
   const db = new DatabaseSync(":memory:");
   try {
     db.exec(`
-      create table tenants (id text, name text, document text, timezone text);
+      create table tenants (id text, name text, document text, timezone text, address_zip_code text, address_street text, address_number text, address_complement text, address_neighborhood text, address_city text, address_state text, pastor_name text, phone text, email text);
       create table user_profiles (user_id text, display_name text);
       create table contribution_types (id text, tenant_id text, description text);
       create table payment_methods (id text, tenant_id text, description text, kind text);
@@ -348,7 +348,9 @@ test("PDF usa dados ativos do tenant e datas inclusivas; mantém agrupamento e t
         member_id text, contribution_type_id text, payment_method_id text,
         category_snapshot text, kind_snapshot text
       );
-      insert into tenants values ('a', 'Igreja Exemplo', null, 'America/Sao_Paulo');
+      insert into tenants values ('a', 'Igreja Exemplo', '34326413000182', 'America/Sao_Paulo',
+        '42811280', 'Rua Marechal Floriano', null, null, 'Parafuso', 'Camaçari', 'BA',
+        'Márcio Chagas da Silva', '71981215544', 'igreja@example.test');
       insert into user_profiles values ('u', 'Emissor');
       insert into contribution_types values ('t', 'a', 'Dízimo'), ('tb', 'b', 'Dízimo');
       insert into payment_methods values ('p', 'a', 'Pix principal', 'PIX'), ('d', 'a', 'Dinheiro', 'CASH'), ('pb', 'b', 'Pix', 'PIX');
@@ -398,6 +400,10 @@ test("PDF usa dados ativos do tenant e datas inclusivas; mantém agrupamento e t
     const text = pdfText(pdf);
     assert.ok(text.includes("Pix principal"));
     assert.ok(text.includes("1.000.000.000.000,11"));
+    // cabeçalho da igreja (RN-1.8): endereço e contatos abaixo do logo
+    for (const part of ["CNPJ: 34.326.413/0001-82", "Rua Marechal Floriano, S/N, Parafuso, Camaçari", "BA, CEP: 42811-280", "PASTOR:", "Márcio Chagas da Silva", "TEL:", "(71) 9 8121-5544", "EMAIL:", "igreja@example.test"]) {
+      assert.ok(text.includes(part), part);
+    }
     assert.ok(!text.includes("Pix × demais"));
     const emptyPdf = await service.generate("a", { userId: "u" }, { from: "2026-09-01", to: "2026-09-30" });
     assert.equal(emptyPdf.subarray(0, 5).toString(), "%PDF-");
@@ -422,6 +428,48 @@ test("logo da igreja é incluída no topo apenas quando disponível", () => {
     "Emissor", { from: "2026-11-01", to: "2026-11-30" }, [], new Date(),
   );
   assert.ok(!withoutLogo.content.some((item) => item.image));
+});
+
+test("cabeçalho mostra só o que a igreja preencheu (RN-1.8)", () => {
+  const base = { name: "Igreja", document: null, timezone: "UTC", display_name: null };
+  const period = { from: "2026-11-01", to: "2026-11-30" };
+  const texts = (definition) => JSON.stringify(definition.content.slice(0, 5));
+  const empty = reportDocument(base, "Emissor", period, [], new Date());
+  assert.ok(!texts(empty).includes("PASTOR"));
+  const partial = reportDocument({ ...base, phone: "7133334444", email: "a@b.test" }, "Emissor", period, [], new Date());
+  const contact = partial.content.find((item) => Array.isArray(item.text) && item.text.some((part) => part.text === "TEL: "));
+  assert.ok(contact, "linha de contato");
+  assert.deepEqual(contact.text.map((part) => part.text), ["TEL: ", "(71) 3333-4444", "  ", "EMAIL: ", "a@b.test"]);
+  assert.equal(contact.text.at(-1).link, "mailto:a@b.test");
+  assert.ok(!texts(partial).includes("PASTOR"));
+  // ordem: nome da igreja, CNPJ (com um respiro), endereço, contato, título
+  const full = reportDocument({
+    ...base, document: "34326413000182",
+    address_zip_code: "40010000", address_street: "Rua A", address_number: "10", address_complement: "Sala 2",
+    address_neighborhood: "Centro", address_city: "Salvador", address_state: "BA",
+    pastor_name: "Pr. Fulano", phone: "71981215544", email: "a@b.test",
+  }, "Emissor", period, [], new Date());
+  const order = full.content.slice(0, 5).map((item) => typeof item.text === "string" ? item.text : item.text.map((part) => part.text).join(""));
+  assert.deepEqual(order, [
+    "Igreja", "CNPJ: 34.326.413/0001-82", "Rua A, 10, Sala 2, Centro, Salvador–BA, CEP: 40010-000",
+    "PASTOR: Pr. Fulano  TEL: (71) 9 8121-5544  EMAIL: a@b.test", "Relatório de contribuições",
+  ]);
+  assert.ok(full.content[1].margin[1] > 0, "respiro entre o nome e o CNPJ");
+  assert.deepEqual(full.styles.title.margin, [0, 12, 0, 12], "título do documento afastado do cabeçalho");
+});
+
+test("máscaras de documento: CNPJ, telefone, CEP e endereço em uma linha", () => {
+  const { formatCnpj, formatPhone, formatZipCode, formatAddressLine } = require("../dist/common/format/brazil");
+  assert.equal(formatCnpj("34326413000182"), "34.326.413/0001-82");
+  assert.equal(formatCnpj("34.326.413/0001-82"), "34.326.413/0001-82");
+  assert.equal(formatCnpj("123"), "123", "valor antigo fora do padrão sai como está");
+  assert.equal(formatPhone("7133334444"), "(71) 3333-4444");
+  assert.equal(formatPhone("71981215544"), "(71) 9 8121-5544");
+  assert.equal(formatZipCode("42811280"), "42811-280");
+  assert.equal(formatAddressLine({}), "");
+  assert.equal(formatAddressLine({ address_street: "Rua A" }), "Rua A, S/N");
+  assert.equal(formatAddressLine({ address_city: "Camaçari", address_state: "BA" }), "Camaçari–BA");
+  assert.equal(formatAddressLine({ address_zip_code: "42811280", address_city: "Camaçari" }), "Camaçari, CEP: 42811-280");
 });
 
 test("relatório termina com linhas para tesoureiros e três membros do conselho fiscal", async () => {

@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
+import { AddressParts, formatAddressLine, formatCnpj, formatPhone } from "../../common/format/brazil";
 import * as ExcelJS from "exceljs";
 import { Kysely, RawBuilder, sql } from "kysely";
 import { AuditService } from "../../common/audit/audit.service";
@@ -119,8 +120,12 @@ export class TenantExportService {
   async generate(tenantId: string, user: AuthenticatedUser, options: TenantExportOptions): Promise<TenantExportFile> {
     return this.transactions.withTenantTx({ tenantId, userId: user.userId }, async (trx) => {
       const tenant = (
-        await sql<{ name: string; slug: string; document: string | null; timezone: string; now_local: string; today: string }>`
-          select name, slug, document, timezone,
+        await sql<{
+          name: string; slug: string; document: string | null; timezone: string; now_local: string; today: string;
+          pastor_name: string | null; phone: string | null; email: string | null;
+        } & AddressParts>`
+          select name, slug, document, timezone, address_zip_code, address_street, address_number, address_complement,
+                 address_neighborhood, address_city, address_state, pastor_name, phone, email,
                  to_char(now() at time zone timezone, 'YYYY-MM-DD HH24:MI') as now_local,
                  to_char(now() at time zone timezone, 'YYYY-MM-DD') as today
             from tenants where id = ${tenantId}::uuid
@@ -148,7 +153,11 @@ export class TenantExportService {
         ],
         rows: [
           { label: "Igreja", value: tenant.name },
-          { label: "Documento", value: tenant.document ?? "" },
+          { label: "CNPJ", value: formatCnpj(tenant.document) },
+          { label: "Endereço", value: formatAddressLine(tenant) },
+          { label: "Pastor", value: tenant.pastor_name ?? "" },
+          { label: "Telefone", value: formatPhone(tenant.phone) },
+          { label: "E-mail", value: tenant.email ?? "" },
           { label: "Gerado em", value: tenant.now_local.split(" ").map((part, index) => index === 0 ? part.split("-").reverse().join("/") : part).join(" ") },
           { label: "Gerado por", value: issuer },
           { label: "Fuso horário", value: tenant.timezone },

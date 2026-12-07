@@ -20,7 +20,19 @@ export interface RoleAccessView {
 }
 
 export interface CancelRequest { requestedAt: string; reason: string; requestedBy: string | null }
-export interface TenantInfo { name: string; document: string | null; timezone: string; cancelRequest: CancelRequest | null }
+/** Dados do cabeçalho dos documentos (RN-1.8) */
+export interface Letterhead {
+  zipCode: string | null; street: string | null; number: string | null; complement: string | null;
+  neighborhood: string | null; city: string | null; state: string | null;
+  pastorName: string | null; phone: string | null; email: string | null;
+}
+/** Campo da API → coluna de `tenants` */
+const LETTERHEAD_COLUMNS = {
+  zipCode: "address_zip_code", street: "address_street", number: "address_number", complement: "address_complement",
+  neighborhood: "address_neighborhood", city: "address_city", state: "address_state",
+  pastorName: "pastor_name", phone: "phone", email: "email",
+} as const satisfies Record<keyof Letterhead, string>;
+export interface TenantInfo extends Letterhead { name: string; document: string | null; timezone: string; cancelRequest: CancelRequest | null }
 export interface Preferences {
   weekStartsOn: number;
   allowFutureDates: boolean;
@@ -46,6 +58,8 @@ export class SettingsService {
       await sql`
         update tenants set name = ${body.name ?? before.name},
           document = ${body.document !== undefined ? body.document : before.document},
+          ${sql.join((Object.keys(LETTERHEAD_COLUMNS) as (keyof Letterhead)[]).map((key) =>
+            sql`${sql.ref(LETTERHEAD_COLUMNS[key])} = ${body[key] !== undefined ? body[key] : before[key]}`))},
           timezone = 'America/Sao_Paulo'
          where id = ${tenantId}::uuid
       `.execute(trx);
@@ -176,9 +190,14 @@ export class SettingsService {
   private async findTenant(trx: Kysely<Database>, tenantId: string, lock = false): Promise<TenantInfo> {
     const result = await sql<{
       name: string; document: string | null; timezone: string;
+      address_zip_code: string | null; address_street: string | null; address_number: string | null;
+      address_complement: string | null; address_neighborhood: string | null; address_city: string | null;
+      address_state: string | null; pastor_name: string | null; phone: string | null; email: string | null;
       cancel_requested_at: Date | string | null; cancel_request_reason: string | null; cancel_requested_by_name: string | null;
     }>`
-      select t.name, t.document, t.timezone, t.cancel_requested_at, t.cancel_request_reason,
+      select t.name, t.document, t.timezone, t.address_zip_code, t.address_street, t.address_number,
+             t.address_complement, t.address_neighborhood, t.address_city, t.address_state,
+             t.pastor_name, t.phone, t.email, t.cancel_requested_at, t.cancel_request_reason,
              (select coalesce(up.display_name, '') from user_profiles up where up.user_id = t.cancel_requested_by) as cancel_requested_by_name
         from tenants t where t.id = ${tenantId}::uuid ${lock ? sql`for update of t` : sql``}
     `.execute(trx);
@@ -186,6 +205,7 @@ export class SettingsService {
     if (!row) throw new NotFoundException({ code: "NOT_FOUND" });
     return {
       name: row.name, document: row.document, timezone: row.timezone,
+      ...(Object.fromEntries(Object.entries(LETTERHEAD_COLUMNS).map(([key, column]) => [key, row[column]])) as unknown as Letterhead),
       cancelRequest: row.cancel_requested_at && row.cancel_request_reason
         ? {
             requestedAt: new Date(row.cancel_requested_at).toISOString(),
